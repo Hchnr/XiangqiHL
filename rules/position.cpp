@@ -247,6 +247,29 @@ std::vector<Move> Position::legal(Side mover) const {
   return moves;
 }
 
+std::vector<Move> Position::tactical(bool &has_legal) const {
+  std::vector<Move> moves;
+  moves.reserve(64);
+  for (int i = 0; i < 90; ++i)
+    if (piece[i] && color(piece[i]) == turn)
+      generate(*this, i, moves);
+  has_legal = false;
+  size_t n = 0;
+  for (auto m : moves) {
+    if (has_legal && !piece[m.to])
+      continue;
+    auto b = *this;
+    relocate(b, m);
+    if (b.attacked(turn))
+      continue;
+    has_legal = true;
+    if (piece[m.to])
+      moves[n++] = m;
+  }
+  moves.resize(n);
+  return moves;
+}
+
 Position Position::after(Move m) const {
   Position b = *this;
   relocate(b, m);

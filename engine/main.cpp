@@ -1,0 +1,120 @@
+#include "search.hpp"
+#include <algorithm>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+using namespace xq;
+int main() {
+  Game g;
+  Search search;
+  Limits defaults;
+  std::string cmd;
+  while (std::getline(std::cin, cmd)) {
+    std::istringstream in(cmd);
+    std::string op, key, val;
+    if (!(in >> op))
+      continue;
+    try {
+      if (op == "quit")
+        break;
+      if (op == "uci") {
+        std::cout << "id name XiangqiHL B0 v0.0.3\nid author XiangqiHL\n"
+                     "option name Hash type spin default 1 min 1 max 256\n"
+                     "option name MultiPV type spin default 1 min 1 max 128\n"
+                     "option name Ordering type check default true\n"
+                     "option name Table type check default true\n"
+                     "option name QSearch type check default true\nuciok\n";
+      } else if (op == "isready")
+        std::cout << "readyok\n";
+      else if (op == "ucinewgame") {
+        g = Game{};
+        search.clear();
+      } else if (op == "setoption") {
+        std::string name, value;
+        if (!(in >> name >> key >> value >> val) || name != "name" ||
+            value != "value")
+          throw std::invalid_argument("option");
+        if (key == "Hash")
+          search = Search(std::stoi(val));
+        else if (key == "MultiPV")
+          defaults.multi = std::stoi(val);
+        else if (key == "Ordering")
+          defaults.ordering = val == "true";
+        else if (key == "Table")
+          defaults.table = val == "true";
+        else if (key == "QSearch")
+          defaults.qsearch = val == "true";
+        else
+          throw std::invalid_argument("unknown option");
+      } else if (op == "position") {
+        in >> key;
+        std::string fen = start;
+        if (key == "fen") {
+          fen.clear();
+          for (int i = 0; i < 6; ++i) {
+            if (!(in >> val))
+              throw std::invalid_argument("short fen");
+            fen += val + " ";
+          }
+        } else if (key != "startpos")
+          throw std::invalid_argument("position");
+        Game next(fen);
+        if (in >> key) {
+          if (key != "moves")
+            throw std::invalid_argument("moves");
+          while (in >> val)
+            next.push(Move::parse(val));
+        }
+        g = std::move(next);
+      } else if (op == "go") {
+        auto l = defaults;
+        int left = -1, inc = 0;
+        bool bounded = false;
+        const bool red = g.position().turn == Red;
+        while (in >> key >> val) {
+          if (key == "nodes") {
+            l.nodes = std::stoull(val);
+            bounded = l.nodes > 0;
+          } else if (key == "movetime") {
+            l.millis = std::max(1, std::stoi(val));
+            bounded = true;
+          } else if (key == "depth") {
+            l.depth = std::stoi(val);
+            bounded = true;
+          } else if (key == (red ? "wtime" : "btime"))
+            left = std::stoi(val);
+          else if (key == (red ? "winc" : "binc"))
+            inc = std::stoi(val);
+        }
+        if (left >= 0)
+          l.millis = std::max(1, std::min(left - 50, left / 28 + 3 * inc / 4));
+        if (!bounded && !l.millis)
+          throw std::invalid_argument("bounded go required");
+        auto r = search.run(g, l);
+        for (int i = 0; i < std::min(l.multi, int(r.lines.size())); ++i) {
+          auto &a = r.lines[i];
+          std::cout << "info depth " << r.depth << " multipv " << i + 1
+                    << " score ";
+          if (std::abs(a.score) > win - 1000)
+            std::cout << "mate "
+                      << (a.score > 0 ? 1 : -1) *
+                             ((win - std::abs(a.score) + 1) / 2);
+          else
+            std::cout << "cp " << a.score;
+          std::cout << " nodes " << r.nodes << " pv";
+          for (auto m : a.pv)
+            std::cout << " " << m.uci();
+          std::cout << "\n";
+        }
+        auto &pv = r.lines.front().pv;
+        std::cout << "info string qnodes " << r.qnodes << " hints " << r.hints
+                  << "\nbestmove " << (pv.empty() ? "0000" : pv.front().uci())
+                  << "\n";
+      } else
+        throw std::invalid_argument("command");
+    } catch (const std::exception &e) {
+      std::cout << "CRITICAL ERROR " << e.what() << "\n";
+    }
+    std::cout.flush();
+  }
+}

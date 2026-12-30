@@ -68,9 +68,11 @@ Verdict Game::cycle(int first) const {
   return {
       result, "repetition", first, {label[grade[Red]], label[grade[Black]]}};
 }
-Verdict Game::verdict() const {
+Verdict Game::verdict() const { return adjudicate(!legal().empty()); }
+
+Verdict Game::adjudicate(bool has_legal) const {
   const auto &p = position();
-  if (legal().empty())
+  if (!has_legal)
     return {loses(p.turn), p.in_check ? "checkmate" : "stalemate"};
   if (std::none_of(p.piece.begin(), p.piece.end(), [](char c) {
         return std::string_view("RNCPrncp").find(c) != std::string_view::npos;
