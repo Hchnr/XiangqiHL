@@ -1,0 +1,311 @@
+#include "game.hpp"
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <sstream>
+#include <stdexcept>
+
+namespace xq {
+namespace {
+constexpr int sq(int f, int r) { return r * 9 + f; }
+constexpr int file(int i) { return i % 9; }
+constexpr int rank(int i) { return i / 9; }
+constexpr bool on(int f, int r) { return f >= 0 && f < 9 && r >= 0 && r < 10; }
+constexpr bool crossed(Side s, int r) { return s == Red ? r >= 5 : r <= 4; }
+constexpr bool palace(Side s, int f, int r) {
+  return f >= 3 && f <= 5 && (s == Red ? r <= 2 : r >= 7);
+}
+constexpr Side color(char p) { return p >= 'a' ? Black : Red; }
+char type(char p) {
+  return static_cast<char>(std::toupper(static_cast<unsigned char>(p)));
+}
+constexpr int straight[][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+constexpr int diag[][2] = {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+constexpr int horse[][2] = {{1, 2}, {-1, 2}, {1, -2}, {-1, -2},
+                            {2, 1}, {-2, 1}, {2, -1}, {-2, -1}};
+
+void relocate(Position &b, Move m) {
+  char p = b.piece[m.from];
+  if (type(p) == 'K')
+    b.king[color(p)] = m.to;
+  b.piece[m.to] = p;
+  b.piece[m.from] = 0;
+  b.id[m.to] = b.id[m.from];
+  b.id[m.from] = 0;
+}
+
+void generate(const Position &b, int from, std::vector<Move> &out) {
+  int x = file(from), y = rank(from);
+  Side us = color(b.piece[from]);
+  auto add = [&](int f, int r) {
+    if (!on(f, r))
+      return;
+    int dst = sq(f, r);
+    char p = b.piece[dst];
+    if (!p || (color(p) != us && type(p) != 'K'))
+      out.push_back({from, dst});
+  };
+  char t = type(b.piece[from]);
+  switch (t) {
+  case 'R':
+  case 'C':
+    for (auto [a, d] : straight) {
+      bool screen = false;
+      for (int f = x + a, r = y + d; on(f, r); f += a, r += d) {
+        if (!b.piece[sq(f, r)]) {
+          if (!screen)
+            add(f, r);
+        } else if (t == 'C' && !screen)
+          screen = true;
+        else {
+          add(f, r);
+          break;
+        }
+      }
+    }
+    break;
+  case 'N':
+    for (auto [a, d] : horse)
+      if (on(x + a, y + d) && !b.piece[sq(x + a / 2, y + d / 2)])
+        add(x + a, y + d);
+    break;
+  case 'B':
+    for (auto [a, d] : diag)
+      if (on(x + 2 * a, y + 2 * d) && !crossed(us, y + 2 * d) &&
+          !b.piece[sq(x + a, y + d)])
+        add(x + 2 * a, y + 2 * d);
+    break;
+  case 'K':
+    for (auto [a, d] : straight)
+      if (palace(us, x + a, y + d))
+        add(x + a, y + d);
+    break;
+  case 'A':
+    for (auto [a, d] : diag)
+      if (palace(us, x + a, y + d))
+        add(x + a, y + d);
+    break;
+  case 'P':
+    add(x, y + (us == Red ? 1 : -1));
+    if (crossed(us, y)) {
+      add(x + 1, y);
+      add(x - 1, y);
+    }
+    break;
+  }
+}
+} // namespace
+
+Move Move::parse(std::string_view s) {
+  auto decode = [](char f, char r) {
+    if (!on(f - 'a', r - '0'))
+      throw std::invalid_argument("bad UCI square");
+    return sq(f - 'a', r - '0');
+  };
+  if (s.size() != 4)
+    throw std::invalid_argument("expected UCI move");
+  return {decode(s[0], s[1]), decode(s[2], s[3])};
+}
+std::string Move::uci() const {
+  return {char('a' + file(from)), char('0' + rank(from)), char('a' + file(to)),
+          char('0' + rank(to))};
+}
+
+Position Position::parse(std::string_view fen) {
+  Position b;
+  std::istringstream in{std::string(fen)};
+  std::string ranks, side, flags, ep, tail;
+  if (!(in >> ranks >> side) || (side != "w" && side != "b"))
+    throw std::invalid_argument("bad FEN side");
+  if (in >> flags) {
+    if (!(in >> ep >> b.clock >> b.fullmove) || flags != "-" || ep != "-" ||
+        in >> tail || b.clock < 0 || b.clock > 120 || b.fullmove < 1 ||
+        b.fullmove > 100000000)
+      throw std::invalid_argument("bad FEN metadata");
+  }
+  b.turn = side == "w" ? Red : Black;
+  b.king = {-1, -1};
+  std::array<int, 128> counts{};
+  std::array<std::array<bool, 9>, 2> home_pawn{};
+  int f = 0, r = 9;
+  for (char p : ranks) {
+    if (p == '/') {
+      if (f != 9 || r == 0)
+        throw std::invalid_argument("wrong FEN dimensions");
+      --r;
+      f = 0;
+    } else if (p >= '1' && p <= '9')
+      f += p - '0';
+    else {
+      if (!on(f, r) ||
+          std::string_view("rnbakcpRNBAKCP").find(p) == std::string_view::npos)
+        throw std::invalid_argument("bad FEN piece");
+      const int y = color(p) == Red ? r : 9 - r;
+      const char t = type(p);
+      if (++counts[static_cast<unsigned char>(p)] > (t == 'P' ? 5 : 2))
+        throw std::invalid_argument("too many pieces");
+      if (t == 'A' && !(palace(color(p), f, r) && ((f + y) % 2 == 1)))
+        throw std::invalid_argument("bad guard square");
+      if (t == 'B' && !(((y == 0 || y == 4) && (f == 2 || f == 6)) ||
+                        (y == 2 && f % 4 == 0)))
+        throw std::invalid_argument("bad elephant square");
+      if (t == 'P' && y < 5) {
+        if (y < 3 || f % 2 || home_pawn[color(p)][f])
+          throw std::invalid_argument("bad soldier square");
+        home_pawn[color(p)][f] = true;
+      }
+      int i = sq(f, r);
+      if (type(p) == 'K') {
+        if (b.king[color(p)] != -1 || !palace(color(p), f, r))
+          throw std::invalid_argument("bad general");
+        b.king[color(p)] = i;
+      }
+      b.piece[i] = p;
+      b.id[i] = static_cast<uint8_t>(i + 1);
+      ++f;
+    }
+  }
+  if (r || f != 9 || b.king[Red] < 0 || b.king[Black] < 0)
+    throw std::invalid_argument("incomplete FEN");
+  if (b.attacked(other(b.turn)))
+    throw std::invalid_argument("nonmoving general is in check");
+  b.in_check = b.attacked(b.turn);
+  return b;
+}
+
+std::string Position::fen() const {
+  std::string ranks;
+  for (int y = 9; y >= 0; --y) {
+    int blanks = 0;
+    for (int x = 0; x < 9; ++x) {
+      char p = piece[sq(x, y)];
+      if (!p) {
+        ++blanks;
+        continue;
+      }
+      if (blanks)
+        ranks += char('0' + blanks);
+      blanks = 0;
+      ranks += p;
+    }
+    if (blanks)
+      ranks += char('0' + blanks);
+    if (y)
+      ranks += '/';
+  }
+  return ranks + (turn == Red ? " w - - " : " b - - ") + std::to_string(clock) +
+         " " + std::to_string(fullmove);
+}
+
+// Inspect rays outwards from the general. A pinned enemy still controls its
+// geometric check squares. Legal recaptures for chase are tested separately.
+bool Position::attacked(Side victim) const {
+  const int x = file(king[victim]), y = rank(king[victim]);
+  for (auto [a, d] : straight) {
+    bool screen = false;
+    for (int f = x + a, r = y + d; on(f, r); f += a, r += d) {
+      char p = piece[sq(f, r)];
+      if (!p)
+        continue;
+      if (color(p) != victim) {
+        char t = type(p);
+        if (screen && t == 'C')
+          return true;
+        if (!screen && (t == 'R' || (t == 'K' && a == 0)))
+          return true;
+        if (!screen && t == 'P' && f == x + a && r == y + d &&
+            (d == 0 || d == (victim == Red ? 1 : -1)))
+          return true;
+      }
+      if (screen)
+        break;
+      screen = true;
+    }
+  }
+  for (auto [a, d] : horse) {
+    if (!on(x + a, y + d))
+      continue;
+    char p = piece[sq(x + a, y + d)];
+    if (type(p) == 'N' && color(p) != victim &&
+        !piece[sq(x + a - a / 2, y + d - d / 2)])
+      return true;
+  }
+  return false;
+}
+
+std::vector<Move> Position::legal(Side mover) const {
+  std::vector<Move> moves;
+  moves.reserve(64);
+  for (int i = 0; i < 90; ++i)
+    if (piece[i] && color(piece[i]) == mover)
+      generate(*this, i, moves);
+  std::erase_if(moves, [&](Move m) {
+    auto b = *this;
+    relocate(b, m);
+    return b.attacked(mover);
+  });
+  return moves;
+}
+
+Position Position::after(Move m) const {
+  Position b = *this;
+  relocate(b, m);
+  b.turn = other(turn);
+  b.fullmove += (turn == Black);
+  b.in_check = b.attacked(b.turn);
+  if (piece[m.to]) {
+    b.clock = 0;
+    b.checks = {};
+    b.exempt_reply = false;
+  } else {
+    b.exempt_reply = b.in_check && ++b.checks[turn] > 10;
+    if (!exempt_reply && !b.exempt_reply)
+      ++b.clock;
+  }
+  return b;
+}
+
+std::bitset<91> Position::chased(Side mover) const {
+  std::bitset<91> targets;
+  auto captures = legal(mover);
+  auto replies = legal(other(mover));
+  for (auto m : captures) {
+    if (!piece[m.to])
+      continue;
+    char a = type(piece[m.from]), v = type(piece[m.to]);
+    if (a == 'K' || a == 'P' ||
+        (v == 'P' && !crossed(other(mover), rank(m.to))))
+      continue;
+    if (a == v && std::find(replies.begin(), replies.end(),
+                            Move{m.to, m.from}) != replies.end())
+      continue;
+    bool exception =
+        ((a == 'C' || a == 'N') && v == 'R') ||
+        ((a == 'A' || a == 'B') && (v == 'N' || v == 'C' || v == 'R'));
+    if (!exception) {
+      auto b = *this;
+      relocate(b, m);
+      const auto retakes = b.legal(other(mover));
+      if (std::any_of(retakes.begin(), retakes.end(),
+                      [&](Move n) { return n.to == m.to; }))
+        continue;
+    }
+    targets.set(id[m.to]);
+  }
+  return targets;
+}
+
+uint64_t perft(const Position &b, int depth) {
+  if (depth < 0)
+    throw std::invalid_argument("negative depth");
+  if (!depth)
+    return 1;
+  auto moves = b.legal(b.turn);
+  if (depth == 1)
+    return moves.size();
+  uint64_t n = 0;
+  for (auto m : moves)
+    n += perft(b.after(m), depth - 1);
+  return n;
+}
+} // namespace xq

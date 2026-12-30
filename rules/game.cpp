@@ -1,0 +1,102 @@
+#include "game.hpp"
+#include <algorithm>
+#include <stdexcept>
+
+namespace xq {
+namespace {
+std::string loses(Side s) { return s == Red ? "0-1" : "1-0"; }
+} // namespace
+Game::Game(std::string_view fen) : history{Position::parse(fen)} {}
+
+void Game::advance(Move m) {
+  auto next = position().after(m);
+  history.push_back(next);
+  path.push_back(m);
+}
+
+void Game::push(Move m) {
+  if (verdict().result != "*")
+    throw std::invalid_argument("game already ended");
+  const auto list = legal();
+  if (std::find(list.begin(), list.end(), m) == list.end())
+    throw std::invalid_argument("illegal move " + m.uci());
+  advance(m);
+}
+
+Move Game::pop() {
+  if (path.empty())
+    throw std::out_of_range("empty game");
+  auto m = path.back();
+  history.pop_back();
+  path.pop_back();
+  return m;
+}
+
+// Repeat only at equal board AND turn. Classify the entire interval from the
+// first to the third occurrence, including cases with two different loops.
+Verdict Game::cycle(int first) const {
+  int last = static_cast<int>(path.size());
+  bool any_check = false;
+  std::array<bool, 2> all{true, true};
+  for (int i = first + 1; i <= last; ++i) {
+    if (history[i].in_check)
+      any_check = true;
+    else
+      all[history[i - 1].turn] = false;
+  }
+  std::array<int, 2> grade{};
+  for (auto side : {Red, Black}) {
+    if (any_check) {
+      grade[side] = all[side] ? 2 : 0;
+      continue;
+    }
+    // One physical target must be chased after every attack and free
+    // after every reply, even if two pieces of the same type swap places.
+    std::bitset<91> common;
+    common.set();
+    common.reset(0);
+    for (int k = first; k <= last && common.any(); ++k) {
+      auto caught = history[k].chased(side);
+      common &= history[k].turn == side ? ~caught : caught;
+    }
+    grade[side] = common.any();
+  }
+  static constexpr const char *label[]{"free", "chase", "check"};
+  std::string result = grade[Red] == grade[Black]
+                           ? "1/2-1/2"
+                           : loses(grade[Red] > grade[Black] ? Red : Black);
+  return {
+      result, "repetition", first, {label[grade[Red]], label[grade[Black]]}};
+}
+Verdict Game::verdict() const {
+  const auto &p = position();
+  if (legal().empty())
+    return {loses(p.turn), p.in_check ? "checkmate" : "stalemate"};
+  if (std::none_of(p.piece.begin(), p.piece.end(), [](char c) {
+        return std::string_view("RNCPrncp").find(c) != std::string_view::npos;
+      }))
+    return {"1/2-1/2", "insufficient"};
+  int hits = 1;
+  for (int i = static_cast<int>(path.size()) - 2; i >= 0; i -= 2)
+    if (history[i].piece == p.piece && ++hits == 3)
+      return cycle(i);
+  if (p.clock >= 120)
+    return {"1/2-1/2", "limit"};
+  return {};
+}
+
+// Exercise every legal branch, not just the sampled playout. Equality covers
+// every prior snapshot, IDs, generals, counters, exemptions and move history.
+uint64_t Game::verify_undo() const {
+  auto copy = *this;
+  auto choices = legal();
+  for (auto m : choices) {
+    if (Move::parse(m.uci()) != m)
+      throw std::logic_error("UCI round trip");
+    copy.advance(m);
+    if (copy.pop() != m || copy != *this)
+      throw std::logic_error("undo mismatch " + m.uci());
+  }
+  return choices.size();
+}
+} // namespace xq
