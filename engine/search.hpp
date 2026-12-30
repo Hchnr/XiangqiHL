@@ -40,6 +40,13 @@ private:
     Move move{-1, -1};
   };
   std::vector<Entry> table;
+  // Pure static evaluation only. No scores from the search tree are cached.
+  struct Cached {
+    std::array<char, 90> board{};
+    int red = 0;
+  };
+  std::vector<Cached> eval_cache;
+  int static_eval(const Position &);
   Limits opt;
   Model model;
   using HistoryTable = std::array<std::array<int, 90>, 90>;

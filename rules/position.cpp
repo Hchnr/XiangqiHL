@@ -16,14 +16,29 @@ constexpr bool palace(Side s, int f, int r) {
   return f >= 3 && f <= 5 && (s == Red ? r <= 2 : r >= 7);
 }
 constexpr Side color(char p) { return p >= 'a' ? Black : Red; }
-char type(char p) {
-  return static_cast<char>(std::toupper(static_cast<unsigned char>(p)));
-}
+char type(char p) { return p >= 'a' ? p - 32 : p; }
 constexpr int straight[][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 constexpr int diag[][2] = {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
 constexpr int horse[][2] = {{1, 2}, {-1, 2}, {1, -2}, {-1, -2},
                             {2, 1}, {-2, 1}, {2, -1}, {-2, -1}};
 
+bool force_piece(char c) {
+  switch (type(c)) {
+  case 'R':
+  case 'C':
+  case 'N':
+  case 'P':
+    return true;
+  default:
+    return false;
+  }
+}
+// A cheap additive placement fingerprint. Every hit checks the entire board.
+constexpr uint64_t token(int i, char c) {
+  auto x = (uint64_t(i) * 128 + static_cast<unsigned>(c) + 1) *
+           0x9e3779b97f4a7c15ULL;
+  return (x ^ (x >> 32)) * 0xd6e8feb86659fd93ULL;
+}
 void relocate(Position &b, Move m) {
   char p = b.piece[m.from];
   if (type(p) == 'K')
@@ -34,6 +49,7 @@ void relocate(Position &b, Move m) {
   b.id[m.from] = 0;
 }
 
+template <bool captures = false>
 void generate(const Position &b, int from, std::vector<Move> &out) {
   int x = file(from), y = rank(from);
   Side us = color(b.piece[from]);
@@ -42,6 +58,8 @@ void generate(const Position &b, int from, std::vector<Move> &out) {
       return;
     int dst = sq(f, r);
     char p = b.piece[dst];
+    if (captures && !p)
+      return;
     if (!p || (color(p) != us && type(p) != 'K'))
       out.push_back({from, dst});
   };
@@ -53,7 +71,7 @@ void generate(const Position &b, int from, std::vector<Move> &out) {
       bool screen = false;
       for (int f = x + a, r = y + d; on(f, r); f += a, r += d) {
         if (!b.piece[sq(f, r)]) {
-          if (!screen)
+          if (!captures && !screen)
             add(f, r);
         } else if (t == 'C' && !screen)
           screen = true;
@@ -161,6 +179,9 @@ Position Position::parse(std::string_view fen) {
         b.king[color(p)] = i;
       }
       b.piece[i] = p;
+      b.placement ^= token(i, p);
+      ++b.pieces;
+      b.attackers += force_piece(p);
       b.id[i] = static_cast<uint8_t>(i + 1);
       ++f;
     }
@@ -247,31 +268,47 @@ std::vector<Move> Position::legal(Side mover) const {
   return moves;
 }
 
+bool Position::has_legal() const {
+  std::vector<Move> tmp;
+  tmp.reserve(18);
+  for (int i = 0; i < 90; ++i) {
+    if (!piece[i] || color(piece[i]) != turn)
+      continue;
+    tmp.clear();
+    generate(*this, i, tmp);
+    for (auto m : tmp) {
+      auto b = *this;
+      relocate(b, m);
+      if (!b.attacked(turn))
+        return true;
+    }
+  }
+  return false;
+}
+
 std::vector<Move> Position::tactical(bool &has_legal) const {
   std::vector<Move> moves;
-  moves.reserve(64);
+  moves.reserve(12);
   for (int i = 0; i < 90; ++i)
     if (piece[i] && color(piece[i]) == turn)
-      generate(*this, i, moves);
-  has_legal = false;
-  size_t n = 0;
-  for (auto m : moves) {
-    if (has_legal && !piece[m.to])
-      continue;
+      generate<true>(*this, i, moves);
+  std::erase_if(moves, [&](Move m) {
     auto b = *this;
     relocate(b, m);
-    if (b.attacked(turn))
-      continue;
-    has_legal = true;
-    if (piece[m.to])
-      moves[n++] = m;
-  }
-  moves.resize(n);
+    return b.attacked(turn);
+  });
+  has_legal = !moves.empty() || this->has_legal();
   return moves;
 }
 
 Position Position::after(Move m) const {
   Position b = *this;
+  b.placement ^= token(m.from, piece[m.from]) ^ token(m.to, piece[m.from]);
+  if (piece[m.to]) {
+    b.placement ^= token(m.to, piece[m.to]);
+    --b.pieces;
+    b.attackers -= force_piece(piece[m.to]);
+  }
   relocate(b, m);
   b.turn = other(turn);
   b.fullmove += (turn == Black);

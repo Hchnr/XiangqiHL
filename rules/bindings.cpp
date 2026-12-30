@@ -33,6 +33,16 @@ PYBIND11_MODULE(xq_native, m) {
              return py::make_tuple(v.result, v.reason, v.cycle_start,
                                    v.conduct[Red], v.conduct[Black]);
            })
+      .def("captures",
+           [](const Game &g) {
+             bool witness;
+             auto &p = g.position();
+             std::vector<std::string> ms;
+             for (auto m : p.tactical(witness))
+               ms.push_back(m.uci());
+             return py::make_tuple(ms, witness, p.has_legal(), p.pieces,
+                                   p.attackers, p.placement);
+           })
       .def("verify_undo", &Game::verify_undo)
       .def("perft",
            [](const Game &g, int d) { return perft(g.position(), d); });

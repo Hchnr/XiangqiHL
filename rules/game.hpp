@@ -28,12 +28,16 @@ struct Position {
   std::array<int, 2> checks{};
   bool exempt_reply = false;
   bool in_check = false;
+  // Derived fields for early exits. They never decide a repetition by hash.
+  int pieces = 0, attackers = 0;
+  uint64_t placement = 0;
   static Position parse(std::string_view);
   std::string fen() const;
   bool attacked(Side victim) const;
   std::vector<Move> legal(Side mover) const;
   // In quiet positions the search needs captures plus a legal-move witness.
   std::vector<Move> tactical(bool &has_legal) const;
+  bool has_legal() const;
   Position after(Move) const; // caller supplies a legal move
   std::bitset<91> chased(Side mover) const;
   bool operator==(const Position &) const = default;

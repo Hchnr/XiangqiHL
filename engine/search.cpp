@@ -68,13 +68,26 @@ int evaluate(const Position &p) {
 Search::Search(int mib) {
   if (mib < 1 || mib > 256)
     throw std::invalid_argument("hash size");
+  eval_cache.resize(4096);
   table.resize((mib * 1024 * 1024) / sizeof(Entry));
 }
 void Search::clear() {
+  std::fill(eval_cache.begin(), eval_cache.end(), Cached{});
   history = {};
   killers.fill({-1, -1});
   counters.fill({-1, -1});
   std::fill(table.begin(), table.end(), Entry{});
+}
+int Search::static_eval(const Position &p) {
+  if (!model.enabled)
+    return evaluate(p);
+  auto &slot = eval_cache[p.placement % eval_cache.size()];
+  if (slot.board != p.piece) {
+    slot.board = p.piece;
+    int s = model.score(p);
+    slot.red = p.turn == Red ? s : -s;
+  }
+  return p.turn == Red ? slot.red : -slot.red;
 }
 void Search::visit(bool q) {
   if ((opt.nodes && stats.nodes >= opt.nodes) ||
@@ -93,8 +106,17 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   // recursion.
   const auto &p = g.position();
   const bool quiet = d <= 0 && !p.in_check;
+  const bool tuned = model.enabled;
+  const auto &o = model.opt;
+  int stand = quiet ? static_eval(p) : 0;
   bool any = false;
-  auto moves = quiet ? p.tactical(any) : g.legal();
+  bool stop_quiet =
+      quiet && (!q || stand >= beta || d <= -(tuned ? o[QDepth] : 4));
+  std::vector<Move> moves;
+  if (stop_quiet)
+    any = p.has_legal();
+  else
+    moves = quiet ? p.tactical(any) : g.legal();
   auto v = g.adjudicate(quiet ? any : !moves.empty());
   if (v.result != "*") {
     if (v.result == "1/2-1/2")
@@ -106,16 +128,13 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       throw std::invalid_argument("illegal forced root");
     moves = {opt.only};
   }
-  const bool tuned = model.enabled;
-  const auto &o = model.opt;
-  const auto static_score = [&] {
-    return tuned ? model.score(p) : evaluate(p);
-  };
+  if (stop_quiet)
+    return stand;
   if (d <= 0 && !q)
-    return static_score();
+    return static_eval(p);
   int best = -infinity;
   if (q && !p.in_check) {
-    best = static_score();
+    best = stand;
     // Extend checked nodes even beyond this horizon. Never stand pat in check.
     if (best >= beta || d <= -(tuned ? o[QDepth] : 4) || moves.empty())
       return best;
@@ -194,7 +213,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     const bool gives = g.position().in_check;
     if (late && q && o[Delta] > 0 && !checked && !gives &&
         best + value(victim) + o[Delta] < alpha && std::abs(alpha) < 20000 &&
-        g.verdict().result == "*") {
+        g.adjudicate(g.position().has_legal()).result == "*") {
       g.pop();
       continue;
     }
