@@ -1,0 +1,109 @@
+# XiangqiHL · v0.0.3
+
+M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端、确定性棋谱回放和验收套件。M1 提供独立运行的 B0 基线和分档评测工具。当前优先提升整盘棋力。棋规、历史约束和与外库的差异见 [rules/README.md](rules/README.md)。
+
+## 运行 B0
+
+需要 C++20 编译器和 CMake 3.20 或更高版本。仅引擎模式无需 Python、权重或网络。
+
+```bash
+cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build-engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0
+```
+
+B0 实现同步、有界的 UCI 命令子集。支持 `position startpos moves …`、六字段 FEN、`go nodes`、`go depth`、`go movetime` 和双边剩余时间与增益。引擎单线程，未实现异步 stop 和 ponder。节点预算含静态搜索，另有 64 层默认深度上限。表中只借合法着排序，分数始终按完整历史重算。
+
+| 选项 | 默认值 | 含义 |
+|---|---|---|
+| Ordering | true | 上轮主变和吃子排序 |
+| Table | true | 允许使用置换表走法 |
+| QSearch | true | 静态搜索，受将时遍历应将 |
+| Hash | 1 | 提示表容量，MiB |
+| MultiPV | 1 | 精确搜索前 K 个候选 |
+
+## 复跑规则和搜索测试
+
+进入仓库根目录。在已准备好的 Linux x86-64 工作节点上运行以下命令。全套验收不需要网络或 GPU。同一共享构建目录只从一台节点构建。
+
+```bash
+bash tests/accept_m0.sh
+```
+
+默认使用 `$HOME/.cache/xiangqihl/m0` 的 `venv` 和 `pk`，可用 `XQ` 指定缓存根目录。也可分别指定 `PYTHON`、`BUILD_DIR` 和 `PIKAFISH_DIR`。脚本的可选位置参数为尚不存在的结果目录。脚本失败即停，全部通过时打印 `PASS M0 v0.0.2`。同名结果不会覆盖。
+
+- 回归测试覆盖 4 组 perft、特殊棋规、39 组循环及 78 组变形、11 例外库裁决差异、历史与回放、协议错误及超时。
+- 真引擎阶段校验[官方发行版](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06)和 NNUE，复算 12 组 perft 和全部根分支，检查将死与唯一应将，两次重置后分别走 12 个半回合。`uci.log` 为握手和完整指令，`sample.json` 可脱离引擎验证。
+- 随机阶段固定种子 20261230。每局从标准初始阵形出发，从排好序的合法着中均匀采样，至终局或 320 个半回合止。按盘面和走方去重，保留 10,000 个非终局。比较 C++、慢裁判和 pyffish 的走法集合、两边的状态与裁决，对每个合法分支验证 C++ 全历史撤销，再把抽样路径逐着倒回起点。原始路径在 `paths.json`，指标在 `differential.json`。这些测试局不用于估计棋力。
+
+## 新机器准备
+
+需要 Python 3.12 和开发头文件、CMake ≥ 3.20、C++20 编译器，以及 uv、curl。下面的示例采用与参考环境相同的 Linux 发行包，只在本机缓存下载。先核对 GitHub 公布的归档摘要，再提取并使用。上游许可证留在缓存。
+
+```bash
+set -e
+export XQ="$HOME/.cache/xiangqihl/m0"
+mkdir -p "$XQ/pk"
+uv venv --python /usr/bin/python3 "$XQ/venv"
+py="$XQ/venv/bin/python"
+uv pip install --python "$py" -r requirements-m0.txt py7zr==1.1.5
+curl -fL --retry 2 -o "$XQ/pikafish.7z" \
+  https://github.com/official-pikafish/Pikafish/releases/download/Pikafish-2026-09-06/Pikafish.2026-09-06.7z
+echo "41952bbfe2520faceb5902c69e6ab4845cc999841d2b49a95cc1be7867a25e5b  $XQ/pikafish.7z" | sha256sum -c -
+"$py" - "$XQ" <<'PY'
+import sys, py7zr
+from pathlib import Path
+base = Path(sys.argv[1])
+with py7zr.SevenZipFile(base/'pikafish.7z') as archive:
+    archive.extract(path=base/'pk', targets=['pikafish.nnue','Pikafish-Linux-x86-64-universal','Copying.txt','NNUE-License.md'])
+PY
+chmod +x "$XQ/pk/Pikafish-Linux-x86-64-universal"
+bash tests/accept_m0.sh
+```
+
+## 单独调试
+
+```bash
+py="$HOME/.cache/xiangqihl/m0/venv/bin/python"
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$py"
+cmake --build build -j2
+ctest --test-dir build -V
+PYTHONPATH=build "$py" -m tests.differential --positions 10000 --seed 1733
+```
+
+仅用 Python 标准库就能录制和回放。坐标从红方左下角 a0 到右上角 i9，马、象用 N、B，红先用 w。pyffish 的纵坐标为 1 至 10，只有外部测试适配层做转换。回放逐步比对状态摘要、最终 FEN 和裁决，不包含搜索或时钟。
+
+```bash
+tmpdir=$(mktemp -d)
+python3 -m arena.replay "$tmpdir/mate.json" --fen '4k4/9/4N4/9/9/C8/1r7/9/9/3K5 w - - 0 1' --moves a4e4
+python3 -m arena.replay "$tmpdir/mate.json"
+```
+
+## M1 完整验收
+
+完整实验使用 Linux、Python 3.12、taskset、GNU coreutils 和上面的依赖。两台计算节点共享仓库与归档，每台需要 96 个物理核、192 个逻辑核来按原配置完成压力测试。单元测试和引擎本身不要求大型节点。已有同一构建及验收归档时直接运行 `bash tests/accept_m1.sh verify`，逐个核对摘要、每对完整性、归档统计及回归测试。
+
+要从空目录复跑，先完成上面的环境准备。每台机器都把 `M` 设为同一条全新共享路径，保留默认的 `XQ` 或让它指向已安装的依赖与发行包。归档不放在 Git 工作树内。
+
+```bash
+export M="$HOME/.cache/xiangqihl/m1-new"
+# 唯一构建节点
+bash tests/accept_m1.sh prepare
+# 两个大节点各执行一行
+bash tests/accept_m1.sh curve 2
+bash tests/accept_m1.sh curve 3
+# 两份曲线就绪后，在一台大节点完成对局、重搜、复验
+bash tests/accept_m1.sh play
+```
+
+- 开局生成器独立于选手，在 8–16 个半回合内采均衡非吃子前缀，过滤立即丢子的变化，按镜像、旋转换色与转置去重。训练与开发池独立。保留池不下发给训练进程。
+- 每路使用两个独立进程，按核绑定。批量赛默认 32 路。吞吐测试单独测 8、16、32、64 路，64 路包含同核超线程。每局重置引擎，按完整着法史校验棋规。固定节点逐着重搜，计时局复算时钟和裁决。
+- 主分档按 64 个开发开局换色，比较关闭优化的同版与 1k、10k、100k 节点皮卡鱼。额外的低档校准只在高档饱和时启动。全强 16 对只作摸底。开发集重复使用，不能作正式强度声明。
+- 训练先检查 256 个独立族，逐着统计炮线和交换主题，另做冷表逐着复核。其余 1,744 局与先导使用相同采样策略。候选记录的分数标明精确值或上界，提前截断的局面单列。
+- 每批以独立目录登记开局、种子和版本。新结果先写独占临时目录再发布。校验失败保留原尝试，排除故障后另开归档。仅在 `PASS M1 v0.0.3` 后登记战绩，示例命令如下。维护者单点写入，按比赛索引摘要去重，重搜不重复计局。
+
+```bash
+python3 -m bench.ledger "$M" --version "v0.0.3 · B0" --date "$(date +%F)"
+```
+
+`bench.ledger` 默认维护本地研究目录的历史表，用 `--path` 可指定其他 Markdown 文件。研究记录、对局明细、二进制和外部权重都不随仓库分发。
