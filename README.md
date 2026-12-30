@@ -1,8 +1,20 @@
-# XiangqiHL · v0.0.4
+# XiangqiHL · v0.0.5
 
 M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端、确定性棋谱回放和验收套件。M1 提供独立运行的 B0 基线和分档评测工具。当前优先提升整盘棋力。棋规、历史约束和与外库的差异见 [rules/README.md](rules/README.md)。
 
-## 运行第 96 轮选手
+## 运行 R196
+
+第二批以 R096 为父版，完成第 101–200 轮实验，40 轮搜索、60 轮学习。最终暂留 R196。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。下列命令运行与等时赛相同的配置。
+
+```bash
+cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF -DXQ_TARGETED_EXCHANGE=OFF
+cmake --build build-engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl200/selected.txt
+```
+
+可在另一构建目录开启 `-DXQ_TARGETED_EXCHANGE=ON`，从落点反查合法回吃，减少生成无关吃子的开销。这项优化在选手冻结后实现，等时赛仍用上面的版本。模型和对照位于 `models/hl200/`。全部候选都可以用差分还原。详见[复验步骤](bench/hl200.md)与[选型协议](hl/PROTOCOL.md)。
+
+## 运行 R096（v0.0.4）
 
 HL100 完成了 100 个不同参数版本的开发对战，最后保留第 96 轮。每个候选从当时的父版出发，尝试一个搜索或学习方向。冻结程序使用整数位置表、子力、将区、活动性、保护、攻击与历史排序。训练只使用 M1 自弈和本引擎的深搜信号。模型很小，运行时无需 Python 或外部引擎。
 
@@ -12,7 +24,7 @@ cmake --build build-engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl100/selected.txt
 ```
 
-完整实验流程见[复验说明](bench/hl_recipe.md)和[筛选协议](learn/PROTOCOL.md)。`models/hl100/profiles.jsonl` 按谱系保存了全部候选相对父版的实际改动，`no_fit.txt` 用于关闭拟合项的对照。只想使用入选选手时加载 `selected.txt` 即可。
+复验原版二进制请检出 `b572003`。完整实验流程见[复验说明](bench/hl_recipe.md)和[筛选协议](learn/PROTOCOL.md)。`models/hl100/profiles.jsonl` 按谱系保存了全部候选相对父版的实际改动，`no_fit.txt` 用于关闭拟合项的对照。只想使用入选选手时加载 `selected.txt` 即可。
 
 ## 运行 B0
 
