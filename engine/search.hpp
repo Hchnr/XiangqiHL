@@ -22,6 +22,7 @@ struct Report {
   std::vector<Line> lines;
 };
 int evaluate(const Position &);
+int exchange(const Position &, Move);
 
 class Search {
 public:
@@ -51,7 +52,10 @@ private:
   Model model;
   using HistoryTable = std::array<std::array<int, 90>, 90>;
   std::array<HistoryTable, 2> history{};
-  std::array<Move, 512> killers{};
+  std::array<Move, 512> killers{}, second{};
+  std::array<HistoryTable, 2> take_history{}, sequence{};
+  HistoryTable effort{};
+  std::array<int, 512> static_path{};
   std::array<Move, 90> counters{};
   Report stats;
   Clock::time_point stop;
@@ -59,6 +63,6 @@ private:
   std::vector<Line> working;
   void visit(bool q);
   int solve(Game &, int depth, int ply, int alpha, int beta,
-            std::vector<Move> &pv, bool follow);
+            std::vector<Move> &pv, bool follow, int extensions = 2);
 };
 } // namespace xq

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(XiangqiHL VERSION 0.0.4 LANGUAGES CXX)
+project(XiangqiHL VERSION 0.0.5 LANGUAGES CXX)
 add_library(xq_rules STATIC rules/position.cpp rules/game.cpp)
 target_include_directories(xq_rules PUBLIC rules)
 target_compile_features(xq_rules PUBLIC cxx_std_20)
