@@ -55,10 +55,11 @@ def think(u, r, choices, cmd):
     )
 
 
-def start_engine(stack, engine, cpu, mib):
+def start_engine(stack, engine, cpu, mib, commands=None):
     pk = Path(os.environ["PK"]).resolve()
     exe = str(pk / ENGINE) if engine == "pika" else "build/b0"
-    u = stack.enter_context(UCI(["taskset", "-c", str(cpu), exe], timeout=45))
+    argv = (commands or {}).get(engine, [exe])
+    u = stack.enter_context(UCI(["taskset", "-c", str(cpu), *argv], timeout=45))
     if engine == "pika":
         assert u.name == "Pikafish 2026-09-06"
         u.configure(
@@ -68,6 +69,9 @@ def start_engine(stack, engine, cpu, mib):
             EvalFile=pk / NNUE,
             **{"Move Overhead": 50},
         )
+    elif engine in ("HL", "NoFit"):
+        assert u.name == "XiangqiHL HL v0.0.4"
+        u.configure(Hash=mib)
     else:
         assert u.name == "XiangqiHL B0 v0.0.3"
         u.configure(
@@ -100,9 +104,9 @@ def header(opening, pair, color, players, clock):
     )
 
 
-def play(opening, pair, color, mode, cpus):
+def play(opening, pair, color, mode, cpus, *, matchup=None, commands=None):
     opponent = "plain" if mode in ("plain", "smoke") else "pika"
-    players = ["B0", opponent][:: 1 if color == "w" else -1]
+    players = (matchup or ["B0", opponent])[:: 1 if color == "w" else -1]
     base, bonus = {"timed": (60000, 600), "smoke": (10000, 100)}.get(mode, (0, 0))
     clock = [base * 1000000] * 2
     inc = bonus * 1000000
@@ -113,7 +117,7 @@ def play(opening, pair, color, mode, cpus):
         g.push(m)
     with ExitStack() as stack:
         engines = [
-            start_engine(stack, p, c, 128 if base or p == "pika" else 1)
+            start_engine(stack, p, c, 128 if base or p == "pika" else 1, commands)
             for p, c in zip(players, cpus)
         ]
         data["uci"] = [list(u.log) for u in engines]
