@@ -206,11 +206,50 @@ def fit_one(data, method, idx):
     )
 
 
+def validate_coverage(root, meta, shard_count=16, shard_size=256):
+    """Check that the tensors contain every eligible label from verified games.
+
+    Some completed games have no eligible labels, so counting distinct game
+    indices in the tensors is not a valid check of source-game coverage.
+    """
+    openings = json.loads((root / "pools.json").read_bytes())["train"]
+    assert len(openings) == shard_count * shard_size
+    assert len({op["family_id"] for op in openings}) == len(openings)
+    hashes = {}
+    for part in range(2):
+        inputs = json.loads((root / f"checked-{part}.json").read_bytes())["inputs"]
+        assert not hashes.keys() & inputs.keys()
+        hashes.update(inputs)
+    assert set(hashes) == {f"train-{n:02}.gz" for n in range(shard_count)}
+    expected = []
+    for n in range(shard_count):
+        name = f"train-{n:02}.gz"
+        path = root / name
+        assert digest(path) == hashes[name]
+        records = json.loads(gzip.decompress(path.read_bytes()))
+        assert [r["index"] for r in records] == list(
+            range(n * shard_size, (n + 1) * shard_size)
+        )
+        for rec in records:
+            i = rec["index"]
+            assert rec["family"] == openings[i]["family_id"]
+            labels = {r[0]: r for r in rec["labels"]}
+            assert len(labels) == len(rec["labels"])
+            for j, _, _, depth, lines in labels.values():
+                assert 0 <= j < len(rec["moves"])
+                score, _, exact = lines[0]
+                if depth and exact and abs(score) < 1800:
+                    expected.append((i, j))
+    actual = [(int(i), int(j)) for i, j in meta[:, :2]]
+    assert sorted(actual) == sorted(expected)
+    return len(openings) - len({i for i, _ in actual})
+
+
 def fit(root):
     folder = root / "tensors"
     data = load(folder)
     m = data["meta"]
-    assert len(set(m[:, 0])) == 4096
+    games_without_rows = validate_coverage(root, m)
     for k in ["x", "leaf", "diff"]:
         data["score:" + k] = data[k] @ np.array(
             BASE[W:PRIOR] + BASE[EXTRA:SOURCE], dtype=float
@@ -227,6 +266,7 @@ def fit(root):
         train=int(sum(m[:, 0] % 8 != 0)),
         held=int(sum(m[:, 0] % 8 == 0)),
         hard=int(sum(m[:, 5] >= 90)),
+        games_without_rows=games_without_rows,
     )
     save(root / "catalog.json", encoded(result))
     print(len(rows), len(m), digest(root / "catalog.json"))
