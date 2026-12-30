@@ -69,8 +69,12 @@ def start_engine(stack, engine, cpu, mib, commands=None):
             EvalFile=pk / NNUE,
             **{"Move Overhead": 50},
         )
-    elif engine in ("HL", "NoFit"):
-        assert u.name == "XiangqiHL HL v0.0.4"
+    elif engine in ("HL", "NoFit", "R096", "Trial", "Control"):
+        assert u.name == (
+            "XiangqiHL HL v0.0.5"
+            if engine in ("Trial", "Control")
+            else "XiangqiHL HL v0.0.4"
+        )
         u.configure(Hash=mib)
     else:
         assert u.name == "XiangqiHL B0 v0.0.3"
