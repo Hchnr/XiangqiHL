@@ -59,23 +59,12 @@ Move targeted_recapture(const Position &p, int to, Cost cost) {
   }
   if (best.from >= 0)
     return best;
-  constexpr int ray[][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-  for (const auto &[a, d] : ray) {
-    bool screen = false;
-    for (int f = x + a, r = y + d; on(f, r); f += a, r += d) {
-      int j = r * 9 + f;
-      if (!b[j])
-        continue;
-      if (screen) {
-        if (own(j, 'C'))
-          offer(j);
-        break;
-      }
-      if (own(j, 'R') || (palace && f == x + a && r == y + d && own(j, 'K')))
-        offer(j);
-      screen = true;
-    }
-  }
+  p.rays(to, [&](int a, int b, int space, int) {
+    if (a >= 0 && (own(a, 'R') || (palace && !space && own(a, 'K'))))
+      offer(a);
+    if (b >= 0 && own(b, 'C'))
+      offer(b);
+  });
   return best;
 }
 } // namespace xq

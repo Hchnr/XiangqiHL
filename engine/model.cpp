@@ -83,24 +83,12 @@ void terms(const Position &p, bool mobility, bool tactical, Add add) {
         if (on(f + dx, r + dy) && !b[i + dx / 2 + 9 * (dy / 2)])
           attack(i + dx + 9 * dy);
     } else {
-      for (int j = 0; j < 4; ++j) {
-        bool screen = false;
-        for (int x = f + files[j], z = r + ranks[j]; on(x, z);
-             x += files[j], z += ranks[j]) {
-          int dst = z * 9 + x;
-          if (!b[dst]) {
-            if (!screen)
-              ++freedom;
-            continue;
-          }
-          if (t == 2 && !screen) {
-            screen = true;
-            continue;
-          }
+      p.rays(i, [&](int a, int b, int space, int) {
+        freedom += space;
+        int dst = t == 0 ? a : b;
+        if (dst >= 0)
           attack(dst);
-          break;
-        }
-      }
+      });
     }
     add(362 + t, sign * (freedom - (t == 0 ? 8 : 4)));
     if (freedom < 2)
@@ -214,21 +202,11 @@ template <class Add> void relations_for(const Position &p, int mask, Add add) {
         hit(i + a + 9 * d);
     };
     if (t == 0 || t == 2) {
-      for (int j = 0; j < 4; ++j) {
-        bool screen = t == 2;
-        for (int a = x + files[j], r = y + ranks[j]; on(a, r);
-             a += files[j], r += ranks[j]) {
-          int dest = r * 9 + a;
-          if (!b[dest])
-            continue;
-          if (screen) {
-            screen = false;
-            continue;
-          }
-          hit(dest);
-          break;
-        }
-      }
+      p.rays(i, [&](int a, int b, int, int) {
+        int dst = t == 0 ? a : b;
+        if (dst >= 0)
+          hit(dst);
+      });
     } else if (t == 1) {
       for (auto const &[a, d] : horse)
         if (on(x + a, y + d) && !b[i + a / 2 + 9 * (d / 2)])
