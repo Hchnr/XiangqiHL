@@ -70,7 +70,12 @@ Search::Search(int mib) {
     throw std::invalid_argument("hash size");
   table.resize((mib * 1024 * 1024) / sizeof(Entry));
 }
-void Search::clear() { std::fill(table.begin(), table.end(), Entry{}); }
+void Search::clear() {
+  history = {};
+  killers.fill({-1, -1});
+  counters.fill({-1, -1});
+  std::fill(table.begin(), table.end(), Entry{});
+}
 void Search::visit(bool q) {
   if ((opt.nodes && stats.nodes >= opt.nodes) ||
       (opt.millis && !(stats.nodes % 32) && Clock::now() >= stop))
@@ -101,13 +106,18 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       throw std::invalid_argument("illegal forced root");
     moves = {opt.only};
   }
+  const bool tuned = model.enabled;
+  const auto &o = model.opt;
+  const auto static_score = [&] {
+    return tuned ? model.score(p) : evaluate(p);
+  };
   if (d <= 0 && !q)
-    return evaluate(p);
+    return static_score();
   int best = -infinity;
   if (q && !p.in_check) {
-    best = evaluate(p);
+    best = static_score();
     // Extend checked nodes even beyond this horizon. Never stand pat in check.
-    if (best >= beta || d <= -4 || moves.empty())
+    if (best >= beta || d <= -(tuned ? o[QDepth] : 4) || moves.empty())
       return best;
     if (opt.prune)
       alpha = std::max(alpha, best);
@@ -125,7 +135,43 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   }
   if (follow && ply < int(previous.size()))
     last = previous[ply];
-  if (opt.ordering || hint.from >= 0) {
+  int us = p.turn;
+  const bool checked = p.in_check;
+  int prev = g.moves().empty() ? -1 : g.moves().back().to;
+  if (tuned && opt.ordering) {
+    struct Ranked {
+      Move move;
+      int score;
+    };
+    std::vector<Ranked> ranked;
+    ranked.reserve(moves.size());
+    for (auto m : moves) {
+      int merit;
+      if (m == last)
+        merit = 1000000;
+      else if (m == hint)
+        merit = 900000;
+      else if (p.piece[m.to])
+        merit = 30000 + 16 * value(p.piece[m.to]) - value(p.piece[m.from]) +
+                (m.to == prev ? o[Recapture] : 0);
+      else {
+        merit = model.order(p, m);
+        if (o[History])
+          merit += history[us][m.from][m.to];
+        if (ply < int(killers.size()) && m == killers[ply])
+          merit += o[Killer];
+        if (prev >= 0 && m == counters[prev])
+          merit += o[Counter];
+        if (o[CheckOrder] && p.after(m).in_check)
+          merit += o[CheckOrder];
+      }
+      ranked.push_back({m, merit});
+    }
+    std::stable_sort(ranked.begin(), ranked.end(),
+                     [](auto a, auto b) { return a.score > b.score; });
+    for (size_t j = 0; j < moves.size(); ++j)
+      moves[j] = ranked[j].move;
+  } else if (opt.ordering || hint.from >= 0) {
     auto merit = [&](Move m) {
       if (opt.ordering && m == last)
         return 1000000;
@@ -139,10 +185,38 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                      [&](Move a, Move b) { return merit(a) > merit(b); });
   }
   std::vector<Move> child;
+  int index = 0;
   for (auto m : moves) {
+    const char victim = g.position().piece[m.to];
+    const bool late = tuned && opt.prune && index > 0;
+    ++index;
     g.advance(m);
-    int s =
-        -solve(g, d - 1, ply + 1, -beta, -alpha, child, follow && m == last);
+    const bool gives = g.position().in_check;
+    if (late && q && o[Delta] > 0 && !checked && !gives &&
+        best + value(victim) + o[Delta] < alpha && std::abs(alpha) < 20000 &&
+        g.verdict().result == "*") {
+      g.pop();
+      continue;
+    }
+    auto child_score = [&](int depth, int upper) {
+      return -solve(g, depth, ply + 1, -upper, -alpha, child,
+                    follow && m == last);
+    };
+    // Reduce only late interior quiet moves. Any improvement triggers a
+    // full-depth search.
+    bool reduce = late && ply > 0 && d >= 3 && o[LMR] && index > o[LateStart] &&
+                  !checked && !gives && !victim;
+    int s;
+    if (reduce)
+      s = child_score(d - 2 - (o[LMR] == 2 && d >= 5 && index > 12), alpha + 1);
+    if (!reduce || s > alpha) {
+      if (late && o[PVS] && d > 0 && alpha > -infinity && beta > alpha + 1) {
+        s = child_score(d - 1, alpha + 1);
+        if (s > alpha && s < beta)
+          s = child_score(d - 1, beta);
+      } else
+        s = child_score(d - 1, beta);
+    }
     g.pop();
     if (s > best) {
       best = s;
@@ -162,8 +236,20 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
         alpha = working[opt.multi - 1].score;
     } else if (opt.prune) {
       alpha = std::max(alpha, best);
-      if (alpha >= beta)
+      if (alpha >= beta) {
+        if (tuned && d > 0 && !victim) {
+          if (ply < int(killers.size()))
+            killers[ply] = m;
+          if (prev >= 0)
+            counters[prev] = m;
+          if (o[History]) {
+            auto &h = history[us][m.from][m.to];
+            int bonus = std::min(2000, d * d * o[History]);
+            h += bonus - h * bonus / 6000;
+          }
+        }
         break;
+      }
     }
   }
   if (opt.table && d > 0 && !pv.empty())
@@ -174,6 +260,11 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
 Report Search::run(Game g, Limits l) {
   if (l.depth < 1 || l.depth > 128 || l.multi < 1 || l.millis < 0)
     throw std::invalid_argument("bad limits");
+  if (model.enabled && model.opt[History])
+    for (auto &side : history)
+      for (auto &row : side)
+        for (auto &h : row)
+          h /= 2;
   opt = l;
   stats = {};
   previous.clear();
