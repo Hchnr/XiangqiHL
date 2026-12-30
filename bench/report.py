@@ -86,7 +86,7 @@ def report(folder):
         for row in rows:
             assert len(row.pop("games")) == row["jobs"]
             row.pop("cpus")
-        curves[node] = rows
+        curves[str(node)] = rows
     results["curves"] = curves
     deep = [json.loads(s) for s in (folder / "deep.jsonl").read_text().splitlines()]
     assert Counter((r["stage"], r["depth"]) for r in deep) == {
