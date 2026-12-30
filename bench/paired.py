@@ -72,7 +72,15 @@ def report(root, ledger):
         assert json.loads(out.read_bytes()) == result
     else:
         save(out, encoded(result))
-    append(ledger, "HL100-paired-" + digest(out), "\n".join(lines))
+    second = "parent" in json.loads((root / "series/config.json").read_bytes())
+    if second:
+        lines = [line.replace("B0", "R096") for line in lines]
+        lines[0] = "### R101–R200 · 同开局对照皮卡鱼"
+    append(
+        ledger,
+        ("HL200" if second else "HL100") + "-paired-" + digest(out),
+        "\n".join(lines),
+    )
 
 
 if __name__ == "__main__":

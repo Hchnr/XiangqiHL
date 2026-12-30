@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(XiangqiHL VERSION 0.0.4 LANGUAGES CXX)
+project(XiangqiHL VERSION 0.0.5 LANGUAGES CXX)
 add_library(xq_rules STATIC rules/position.cpp rules/game.cpp)
 target_include_directories(xq_rules PUBLIC rules)
 target_compile_features(xq_rules PUBLIC cxx_std_20)
@@ -25,4 +25,9 @@ if(XQ_PYTHON)
     set_tests_properties(regression PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:xq_native>")
+endif()
+
+option(XQ_TARGETED_EXCHANGE "Find least-cost legal recaptures by scanning from the target" OFF)
+if(XQ_TARGETED_EXCHANGE)
+    target_compile_definitions(xq_search PRIVATE XQ_TARGETED_EXCHANGE)
 endif()

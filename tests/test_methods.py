@@ -1,0 +1,62 @@
+import unittest
+
+import xq_native as xq
+
+from hl.layout import initial, METHODS, V4, EXTRA
+from learn.model import engine
+from tests.vectors import A, B, C
+from tests.test_rules import LONG, at
+
+
+class Methods(unittest.TestCase):
+    def test_exchange(self):
+        self.assertEqual(xq.exchange(xq.Game(), "b2b9"), -50)
+        self.assertEqual(xq.exchange(xq.Game(), "h2h9"), -50)
+        with self.assertRaises(ValueError):
+            xq.exchange(xq.Game(), "b2b8")
+
+    def test_individual_and_combined(self):
+        for i in range(len(METHODS) + 1):
+            v = initial()
+            if i == len(METHODS):
+                v[V4:EXTRA] = [1] * len(METHODS)
+            else:
+                v[V4 + i] = 1
+            e = engine(v)
+            self.assertEqual(e.run(xq.Game(A), depth=2)["lines"][0][0], 29999)
+            self.assertEqual(
+                e.run(xq.Game(B), depth=2, force="a4e4")["lines"][0][1][1], "b6e6"
+            )
+            self.assertNotEqual(
+                e.run(xq.Game(C), nodes=32000, depth=64)["lines"][0][1][0], "b3b7"
+            )
+            for fen in (xq.START, LONG, at(xq.START, 119)):
+                g = xq.Game(fen)
+                e.clear()
+                r = e.run(g, nodes=2000, depth=64)
+                self.assertTrue(r["nodes"] == 2000 or r["depth"] == 64)
+                for a in r["lines"][0][1]:
+                    g.push(a)
+                e.clear()
+                self.assertEqual(r, e.run(xq.Game(fen), nodes=2000, depth=64))
+
+    def test_full_width(self):
+        all_on = initial()
+        all_on[V4:EXTRA] = [1] * len(METHODS)
+        for fen in (xq.START, A, B, C):
+            a, b = (
+                engine(v).run(
+                    xq.Game(fen),
+                    depth=2,
+                    prune=False,
+                    qsearch=False,
+                    iterative=False,
+                    multi=128,
+                )
+                for v in (initial(), all_on)
+            )
+
+            def scores(r):
+                return {pv[0]: score for score, pv, exact in r["lines"]}
+
+            self.assertEqual(scores(a), scores(b))

@@ -21,6 +21,23 @@ from tests.pikafish import ENGINE, HASHES, NNUE
 TIERS = ["100", "300", "1000", "10000", "100000"]
 B0 = "c01cb717831ded0a62b3150bb02bf8677644ae138ff737e6de8f959378e8df1b"
 SEED = 41903001
+R096_BINARY = "d74cdab3f0f446e0211bc54a06b1b66076e82be67bfaac0d4f6069c8ed5dc524"
+R096 = "72107d8fb6857a263015c467742d0ca2401d8744290d2a1693295e5dfb3d6564"
+
+
+def roles(stage, second):
+    parent, candidate, control = (
+        ("R096", "Trial", "Control") if second else ("B0", "HL", "NoFit")
+    )
+    left = parent if stage == "baseline" else candidate
+    right = (
+        "pika"
+        if stage in TIERS or stage in ("ladder", "baseline")
+        else control
+        if stage == "ablate"
+        else parent
+    )
+    return left, right
 
 
 def check(g):
@@ -47,7 +64,7 @@ def work(task):
     op = pools["ladder" if stage in TIERS else stage][i]
     pair = f"{stage}-{i:03}"
     mode = stage if stage in TIERS else "smoke"
-    opp = "pika" if stage in TIERS else "NoFit" if stage == "ablate" else "B0"
+    _, opp = roles(stage, player in ("Trial", "R096"))
     games = []
     for c in "wb" if op["seed"] % 2 else "bw":
         g = play(
@@ -67,26 +84,36 @@ def work(task):
     return pair, games
 
 
-def partition(stage, part):
+def partition(stage, part, second=False):
+    player, _ = roles(stage, second)
     if stage in ("ladder", "baseline"):
-        player = "B0" if stage == "baseline" else "HL"
         return [
             (s, i, player) for i in range(part, len(pools["ladder"]), 2) for s in TIERS
         ]
-    return [(stage, i, "HL") for i in range(part, len(pools[stage]), 2)]
+    return [(stage, i, player) for i in range(part, len(pools[stage]), 2)]
 
 
 def run(root, part, stages, jobs):
     global commands, pools
-    commands = {"B0": [str(Path(os.environ["B0"]).resolve())]}
+    commands = {}
     pools = json.loads(Path("pools.json").read_bytes())
-    assert digest(Path(commands["B0"][0])) == B0
     assert all(digest(Path(os.environ["PK"]) / f) == HASHES[f] for f in (ENGINE, NNUE))
     cfg = json.loads((root / "series/config.json").read_bytes())
+    second = "parent" in cfg
+    if second:
+        assert cfg["parent"] == R096
+        path = Path(os.environ["R096_BINARY"]).resolve()
+        model = Path("models/hl100/selected.txt").resolve()
+        assert digest(path) == R096_BINARY
+        assert identity(list(map(int, model.read_text().split()))) == R096
+        commands["R096"] = [str(path), "--model", str(model)]
+    else:
+        commands["B0"] = [str(Path(os.environ["B0"]).resolve())]
+        assert digest(Path(commands["B0"][0])) == B0
     for f in ("build/b0", "pools.json"):
         assert cfg["inputs"][f] == digest(Path(f))
     w = json.loads((root / "series/winner.json").read_bytes())
-    for name, key in [("HL", "v"), ("NoFit", "manual")]:
+    for name, key in zip(roles("ablate", second), ["v", "manual"], strict=True):
         model = Path(name + ".txt").resolve()
         model.write_text(" ".join(map(str, w[key])) + "\n")
         commands[name] = ["build/b0", "--model", str(model)]
@@ -100,7 +127,7 @@ def run(root, part, stages, jobs):
             out = root / f"{stage}.{part}.gz"
             if out.exists():
                 continue
-            tasks = partition(stage, part)
+            tasks = partition(stage, part, second)
             t = time.monotonic()
             results = {}
             for pair, games in p.imap_unordered(work, tasks):
@@ -123,6 +150,8 @@ def run(root, part, stages, jobs):
                 "games": results,
                 "elapsed": time.monotonic() - t,
             }
+            if second:
+                payload["parent_binary"] = R096_BINARY
             save(out, gzip.compress(encoded(payload), compresslevel=2, mtime=0))
             print(stage, part, "done", digest(out), flush=True)
 
@@ -143,6 +172,11 @@ def summary(root, stage, pool_path=Path("pools.json")):
     pools = json.loads(pool_path.read_bytes())
     assert parts[0]["host"] != parts[1]["host"]
     cfg = json.loads((root / "series/config.json").read_bytes())
+    second = "parent" in cfg
+    if second:
+        assert cfg["parent"] == R096 and all(
+            p["parent_binary"] == R096_BINARY for p in parts
+        )
     pool_name = "ladder" if stage == "baseline" else stage
     tags = TIERS if pool_name == "ladder" else [stage]
     for n, part in enumerate(parts):
@@ -171,9 +205,11 @@ def summary(root, stage, pool_path=Path("pools.json")):
                     g["moves"][: g["prefix"]] == op["moves"]
                     and op["family_id"] == g["family_id"]
                 )
-                assert g["engine_ids"][c] == ("B0" if stage == "baseline" else "HL")
-                opp = "pika" if tag in TIERS else "NoFit" if tag == "ablate" else "B0"
-                assert g["engine_ids"][1 - c] == opp
+                assert (g["engine_ids"][c], g["engine_ids"][1 - c]) == roles(
+                    stage, second
+                )
+                assert g["pair_id"] == f"{tag}-{i:03}" and g["seed"] == op["seed"]
+                assert g["cpus"] == pair[0]["cpus"]
                 assert g["clock"] == ([0, 0] if tag in TIERS else [10000, 100])
                 if "failure" in g:
                     fails.append(g["game_id"])

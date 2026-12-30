@@ -33,16 +33,36 @@ PYBIND11_MODULE(xq_native, m) {
              return py::make_tuple(v.result, v.reason, v.cycle_start,
                                    v.conduct[Red], v.conduct[Black]);
            })
+      .def("captures",
+           [](const Game &g) {
+             bool witness;
+             auto &p = g.position();
+             std::vector<std::string> ms;
+             for (auto m : p.tactical(witness))
+               ms.push_back(m.uci());
+             return py::make_tuple(ms, witness, p.has_legal(), p.pieces,
+                                   p.attackers, p.placement);
+           })
       .def("verify_undo", &Game::verify_undo)
       .def("perft",
            [](const Game &g, int d) { return perft(g.position(), d); });
   m.def("roundtrip", [](std::string s) { return Move::parse(s).uci(); });
   m.def("features", [](const Game &g) { return extract(g.position()); });
+  m.def("relations", [](const Game &g) { return describe(g.position()); });
+  m.def("direction",
+        [](char c, std::string m) { return direction(c, Move::parse(m)); });
   m.def("bin", &bin);
   m.def("model_score", [](const Game &g, const std::vector<int> &v) {
     Model model;
     model.set(v);
     return model.score(g.position());
+  });
+  m.def("exchange", [](const Game &g, const std::string &s) {
+    auto m = Move::parse(s);
+    auto ms = g.legal();
+    if (std::find(ms.begin(), ms.end(), m) == ms.end())
+      throw std::invalid_argument("move");
+    return exchange(g.position(), m);
   });
   m.def("evaluate", [](const Game &g) { return evaluate(g.position()); });
   py::class_<Search>(m, "Search")

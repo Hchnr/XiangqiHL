@@ -74,14 +74,17 @@ Verdict Game::adjudicate(bool has_legal) const {
   const auto &p = position();
   if (!has_legal)
     return {loses(p.turn), p.in_check ? "checkmate" : "stalemate"};
-  if (std::none_of(p.piece.begin(), p.piece.end(), [](char c) {
-        return std::string_view("RNCPrncp").find(c) != std::string_view::npos;
-      }))
+  if (!p.attackers)
     return {"1/2-1/2", "insufficient"};
   int hits = 1;
-  for (int i = static_cast<int>(path.size()) - 2; i >= 0; i -= 2)
-    if (history[i].piece == p.piece && ++hits == 3)
+  for (int i = static_cast<int>(path.size()) - 2; i >= 0; i -= 2) {
+    // Captures are irreversible, including when exempt checks stop the clock.
+    if (history[i].pieces != p.pieces)
+      break;
+    if (history[i].placement == p.placement && history[i].piece == p.piece &&
+        ++hits == 3)
       return cycle(i);
+  }
   if (p.clock >= 120)
     return {"1/2-1/2", "limit"};
   return {};
