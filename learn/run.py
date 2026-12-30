@@ -9,7 +9,7 @@ from multiprocessing import Pool
 from pathlib import Path
 from bench.archive import encoded, durable, digest, sync_dir
 from bench.ledger import LEDGER
-from learn.model import identity
+from learn.model import O, identity
 from learn.propose import seed, propose
 from learn.duel import pair, aggregate, NODES
 
@@ -30,7 +30,9 @@ HEAD = """
 def row(r):
     p, a = r["parent_score"], r["anchor_score"]
     info = r["proposal"]
-    opts = " ".join(f"{k}={v}" for k, v in info["settings"].items())
+    opts = " ".join(
+        f"{k}={v}" for k, v in sorted(info["settings"].items(), key=lambda kv: O[kv[0]])
+    )
     wdl = lambda t: f"{t['w']}/{t['d']}/{t['l']}"
     decision = "暂留" if r["kept"] else "退回"
     return f"| {r['n']} | {r['parent']} | {info['label']} {opts} | {info['changed']} | `{r['sha'][:10]}` | {wdl(p)} | {p['score']:.2%} | {p['red']:.2%}/{p['black']:.2%} | {p['different']} | {wdl(a)} | {a['score']:.2%} | {decision} |"
@@ -45,6 +47,8 @@ def record(ledger, results):
         + "\n".join(map(row, results))
         + "\n"
     )
+    if old.startswith(text):
+        return
     if TAG in old and not text.startswith(old):
         raise ValueError("concurrent ledger edit")
     if text != old:
@@ -163,7 +167,10 @@ def run(root, ledger, pool, limit):
             record(ledger, history)
         print(row(r), r["seconds"], flush=True)
     if limit == 100:
-        save(root / "winner.json", encoded(parent))
+        if (root / "winner.json").exists():
+            assert (root / "winner.json").read_bytes() == encoded(parent)
+        else:
+            save(root / "winner.json", encoded(parent))
         print("winner", parent["id"], identity(parent["v"]))
 
 
