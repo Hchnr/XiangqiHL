@@ -4,9 +4,15 @@
 #include <sstream>
 #include <stdexcept>
 using namespace xq;
-int main() {
+int main(int argc, char **argv) {
   Game g;
   Search search;
+  std::vector<int> profile;
+  if (argc == 3 && std::string(argv[1]) == "--model") {
+    profile = load_model(argv[2]);
+    search.configure(profile);
+  } else if (argc != 1)
+    return 2;
   Limits defaults;
   std::string cmd;
   while (std::getline(std::cin, cmd)) {
@@ -18,7 +24,9 @@ int main() {
       if (op == "quit")
         break;
       if (op == "uci") {
-        std::cout << "id name XiangqiHL B0 v0.0.3\nid author XiangqiHL\n"
+        std::cout << "id name XiangqiHL "
+                  << (profile.empty() ? "B0 v0.0.3" : "HL v0.0.4")
+                  << "\nid author XiangqiHL\n"
                      "option name Hash type spin default 1 min 1 max 256\n"
                      "option name MultiPV type spin default 1 min 1 max 128\n"
                      "option name Ordering type check default true\n"
@@ -34,9 +42,10 @@ int main() {
         if (!(in >> name >> key >> value >> val) || name != "name" ||
             value != "value")
           throw std::invalid_argument("option");
-        if (key == "Hash")
+        if (key == "Hash") {
           search = Search(std::stoi(val));
-        else if (key == "MultiPV")
+          search.configure(profile);
+        } else if (key == "MultiPV")
           defaults.multi = std::stoi(val);
         else if (key == "Ordering")
           defaults.ordering = val == "true";

@@ -1,5 +1,5 @@
 #pragma once
-#include "game.hpp"
+#include "model.hpp"
 #include <chrono>
 #include <limits>
 namespace xq {
@@ -27,6 +27,10 @@ class Search {
 public:
   explicit Search(int mib = 1);
   void clear();
+  void configure(const std::vector<int> &v) {
+    model.set(v);
+    clear();
+  }
   Report run(Game game, Limits limits);
 
 private:
@@ -37,6 +41,11 @@ private:
   };
   std::vector<Entry> table;
   Limits opt;
+  Model model;
+  using HistoryTable = std::array<std::array<int, 90>, 90>;
+  std::array<HistoryTable, 2> history{};
+  std::array<Move, 512> killers{};
+  std::array<Move, 90> counters{};
   Report stats;
   Clock::time_point stop;
   std::vector<Move> previous;

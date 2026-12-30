@@ -37,10 +37,18 @@ PYBIND11_MODULE(xq_native, m) {
       .def("perft",
            [](const Game &g, int d) { return perft(g.position(), d); });
   m.def("roundtrip", [](std::string s) { return Move::parse(s).uci(); });
+  m.def("features", [](const Game &g) { return extract(g.position()); });
+  m.def("bin", &bin);
+  m.def("model_score", [](const Game &g, const std::vector<int> &v) {
+    Model model;
+    model.set(v);
+    return model.score(g.position());
+  });
   m.def("evaluate", [](const Game &g) { return evaluate(g.position()); });
   py::class_<Search>(m, "Search")
       .def(py::init<int>(), py::arg("mib") = 1)
       .def("clear", &Search::clear)
+      .def("configure", &Search::configure)
       .def(
           "run",
           [](Search &e, const Game &g, uint64_t nodes, int depth, int multi,

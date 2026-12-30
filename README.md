@@ -1,6 +1,18 @@
-# XiangqiHL · v0.0.3
+# XiangqiHL · v0.0.4
 
 M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端、确定性棋谱回放和验收套件。M1 提供独立运行的 B0 基线和分档评测工具。当前优先提升整盘棋力。棋规、历史约束和与外库的差异见 [rules/README.md](rules/README.md)。
+
+## 运行第 96 轮选手
+
+HL100 完成了 100 个不同参数版本的开发对战，最后保留第 96 轮。每个候选从当时的父版出发，尝试一个搜索或学习方向。冻结程序使用整数位置表、子力、将区、活动性、保护、攻击与历史排序。训练只使用 M1 自弈和本引擎的深搜信号。模型很小，运行时无需 Python 或外部引擎。
+
+```bash
+cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build-engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl100/selected.txt
+```
+
+完整实验流程见[复验说明](bench/hl_recipe.md)和[筛选协议](learn/PROTOCOL.md)。`models/hl100/profiles.jsonl` 按谱系保存了全部候选相对父版的实际改动，`no_fit.txt` 用于关闭拟合项的对照。只想使用入选选手时加载 `selected.txt` 即可。
 
 ## 运行 B0
 
@@ -81,7 +93,7 @@ python3 -m arena.replay "$tmpdir/mate.json"
 
 ## M1 完整验收
 
-完整实验使用 Linux、Python 3.12、taskset、GNU coreutils 和上面的依赖。两台计算节点共享仓库与归档，每台需要 96 个物理核、192 个逻辑核来按原配置完成压力测试。单元测试和引擎本身不要求大型节点。已有同一构建及验收归档时直接运行 `bash tests/accept_m1.sh verify`，逐个核对摘要、每对完整性、归档统计及回归测试。
+完整实验使用 Linux、Python 3.12、taskset、GNU coreutils 和上面的依赖。两台计算节点共享仓库与归档，每台需要 96 个物理核、192 个逻辑核来按原配置完成压力测试。单元测试和引擎本身不要求大型节点。M1 历史归档要求精确匹配原二进制，单独复跑 v0.0.3 时请使用提交 `066d574`。已有同一构建及验收归档时直接运行 `bash tests/accept_m1.sh verify`，逐个核对摘要、每对完整性、归档统计及回归测试。
 
 要从空目录复跑，先完成上面的环境准备。每台机器都把 `M` 设为同一条全新共享路径，保留默认的 `XQ` 或让它指向已安装的依赖与发行包。归档不放在 Git 工作树内。
 
