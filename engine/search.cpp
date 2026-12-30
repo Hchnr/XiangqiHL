@@ -1,4 +1,7 @@
 #include "search.hpp"
+#ifdef XQ_TARGETED_EXCHANGE
+#include "target.hpp"
+#endif
 #include <algorithm>
 #include <bit>
 #include <stdexcept>
@@ -44,6 +47,9 @@ void prepend(std::vector<Move> &pv, Move m, const std::vector<Move> &tail) {
 static int reply_gain(const Position &p, int to, int left) {
   if (!left || !p.piece[to] || value(p.piece[to]) >= 10000)
     return 0;
+#ifdef XQ_TARGETED_EXCHANGE
+  Move best = targeted_recapture(p, to, value);
+#else
   bool witness;
   Move best{-1, -1};
   for (auto m : p.tactical(witness)) {
@@ -52,6 +58,7 @@ static int reply_gain(const Position &p, int to, int left) {
     if (best.from < 0 || value(p.piece[m.from]) < value(p.piece[best.from]))
       best = m;
   }
+#endif
   return best.from < 0
              ? 0
              : std::max(0, value(p.piece[to]) -

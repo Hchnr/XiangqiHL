@@ -26,3 +26,8 @@ if(XQ_PYTHON)
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
         ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:xq_native>")
 endif()
+
+option(XQ_TARGETED_EXCHANGE "Find least-cost legal recaptures by scanning from the target" OFF)
+if(XQ_TARGETED_EXCHANGE)
+    target_compile_definitions(xq_search PRIVATE XQ_TARGETED_EXCHANGE)
+endif()
