@@ -67,7 +67,7 @@ void generate(const Position &b, int from, std::vector<Move> &out) {
   switch (t) {
   case 'R':
   case 'C':
-    for (auto [a, d] : straight) {
+    for (const auto &[a, d] : straight) {
       bool screen = false;
       for (int f = x + a, r = y + d; on(f, r); f += a, r += d) {
         if (!b.piece[sq(f, r)]) {
@@ -83,23 +83,23 @@ void generate(const Position &b, int from, std::vector<Move> &out) {
     }
     break;
   case 'N':
-    for (auto [a, d] : horse)
+    for (const auto &[a, d] : horse)
       if (on(x + a, y + d) && !b.piece[sq(x + a / 2, y + d / 2)])
         add(x + a, y + d);
     break;
   case 'B':
-    for (auto [a, d] : diag)
+    for (const auto &[a, d] : diag)
       if (on(x + 2 * a, y + 2 * d) && !crossed(us, y + 2 * d) &&
           !b.piece[sq(x + a, y + d)])
         add(x + 2 * a, y + 2 * d);
     break;
   case 'K':
-    for (auto [a, d] : straight)
+    for (const auto &[a, d] : straight)
       if (palace(us, x + a, y + d))
         add(x + a, y + d);
     break;
   case 'A':
-    for (auto [a, d] : diag)
+    for (const auto &[a, d] : diag)
       if (palace(us, x + a, y + d))
         add(x + a, y + d);
     break;
@@ -222,7 +222,7 @@ std::string Position::fen() const {
 // geometric check squares. Legal recaptures for chase are tested separately.
 bool Position::attacked(Side victim) const {
   const int x = file(king[victim]), y = rank(king[victim]);
-  for (auto [a, d] : straight) {
+  for (const auto &[a, d] : straight) {
     bool screen = false;
     for (int f = x + a, r = y + d; on(f, r); f += a, r += d) {
       char p = piece[sq(f, r)];
@@ -243,7 +243,7 @@ bool Position::attacked(Side victim) const {
       screen = true;
     }
   }
-  for (auto [a, d] : horse) {
+  for (const auto &[a, d] : horse) {
     if (!on(x + a, y + d))
       continue;
     char p = piece[sq(x + a, y + d)];
