@@ -1,0 +1,61 @@
+import unittest
+import random
+from tests.vectors import PERFT
+import xq_native as xq
+from hl.layout import EXTRA, SIZE, initial, V4
+from hl.samples import BASE
+from learn.model import engine
+
+
+class Relations(unittest.TestCase):
+    def test_identity(self):
+        for fen in PERFT:
+            g = xq.Game(fen)
+            self.assertEqual(
+                engine(initial()).run(g, 2000, 64), engine(BASE).run(g, 2000, 64)
+            )
+        for idx in range(V4, EXTRA):
+            v = initial()
+            v[idx] = 2
+            with self.assertRaises(ValueError):
+                engine(v)
+
+    def test_signed_terms(self):
+        rng = random.Random(12921)
+        for lo, hi in [
+            (0, 350),
+            (350, 399),
+            (399, 497),
+            (497, 546),
+            (546, 588),
+            (588, 640),
+            (0, 640),
+        ]:
+            weights = [rng.randint(-20, 20) if lo <= i < hi else 0 for i in range(640)]
+            v = initial()
+            v[EXTRA : EXTRA + 640] = weights
+            self.assertEqual(len(v), SIZE)
+            for fen in PERFT:
+                g = xq.Game(fen)
+                for _ in range(50):
+                    b, turn, *_ = g.fen().split()
+                    flipped = xq.Game(
+                        b[::-1].swapcase() + (" b" if turn == "w" else " w")
+                    )
+                    self.assertEqual(
+                        xq.relations(g), [-i for i in xq.relations(flipped)]
+                    )
+                    mirror = xq.Game(
+                        "/".join(r[::-1] for r in b.split("/")) + " " + turn
+                    )
+                    self.assertEqual(xq.relations(g), xq.relations(mirror))
+                    dot = sum(
+                        x * y for x, y in zip(xq.relations(g), weights, strict=True)
+                    )
+                    self.assertEqual(
+                        xq.model_score(g, v),
+                        xq.model_score(g, BASE) + (1 if turn == "w" else -1) * dot,
+                    )
+                    if g.verdict()[0] != "*":
+                        break
+                    g.push(rng.choice(g.legal()))

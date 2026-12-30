@@ -48,6 +48,9 @@ PYBIND11_MODULE(xq_native, m) {
            [](const Game &g, int d) { return perft(g.position(), d); });
   m.def("roundtrip", [](std::string s) { return Move::parse(s).uci(); });
   m.def("features", [](const Game &g) { return extract(g.position()); });
+  m.def("relations", [](const Game &g) { return describe(g.position()); });
+  m.def("direction",
+        [](char c, std::string m) { return direction(c, Move::parse(m)); });
   m.def("bin", &bin);
   m.def("model_score", [](const Game &g, const std::vector<int> &v) {
     Model model;

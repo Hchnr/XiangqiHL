@@ -118,7 +118,178 @@ void terms(const Position &p, bool mobility, bool tactical, Add add) {
       add(371, sign * pawns[s]);
   }
 }
+// Red-centric signed features. Only construct the dependency groups with
+// nonzero weights when evaluating a deployed model.
+template <class Add> void relations_for(const Position &p, int mask, Add add) {
+  const auto &b = p.piece;
+  int counts[2][7]{}, major = 0;
+  int ctrl[2][90]{}, cheapest[2][90]{};
+  constexpr int cost[] = {9, 4, 5, 1, 2, 2, 20};
+  int list[32], n = 0;
+  for (int i = 0; i < 90; ++i) {
+    if (!b[i])
+      continue;
+    int t = kind(b[i]), u = b[i] >= 'a';
+    ++counts[u][t];
+    major += (t == 0 ? 2 : t <= 2);
+    list[n++] = i;
+  }
+  for (int k = 0; k < n; ++k) {
+    int i = list[k];
+    char c = b[i];
+    int u = c >= 'a', v = 1 - u, sgn = u ? -1 : 1;
+    int t = kind(c), x = i % 9, y = i / 9, adv = u ? 9 - y : y,
+        step = u ? -1 : 1;
+    if ((mask & 1) && major <= 8)
+      add(bin(c, i), sgn);
+    if (mask & 2) {
+      // Material imbalance conditioned on defensive and attacking resources.
+      for (int a = 0; a < 7; ++a) {
+        int z = a == 6 ? counts[u][t] > 1 : counts[v][a];
+        if (z)
+          add(350 + t * 7 + a, sgn * z);
+      }
+    }
+    const int enemy = p.king[v], dx = std::abs(x - enemy % 9),
+              dy = std::abs(y - enemy / 9);
+    if (mask & 8) {
+      add(497 + 7 * t + std::min(6, dx + dy), sgn);
+      if (adv >= 5)
+        add(588 + t, sgn * (5 - std::abs(x - 4)));
+      if (t < 4 && dx <= 1 && dy <= 2)
+        add(595 + t, sgn);
+      if (adv >= 5 && dx <= 2)
+        add(599 + t, sgn * (4 - counts[v][4] - counts[v][5]));
+      if (t == 3) {
+        if (x > 0 && b[i - 1] == c)
+          add(606 + std::min(4, adv - 3), sgn);
+        if (adv >= 5 && adv < 9 && !b[i + 9 * step])
+          add(611 + adv - 5, sgn);
+        if (adv >= 5 && adv < 9 && y == enemy / 9)
+          add(615, sgn);
+        if (adv >= 5 && !counts[v][0])
+          add(616, sgn);
+      }
+      if (t == 0 || t == 2) {
+        if (!dx || !dy) {
+          int delta = dx ? (enemy > i ? 1 : -1) : (enemy > i ? 9 : -9);
+          int blockers = 0;
+          for (int j = i + delta; j != enemy; j += delta)
+            blockers += !!b[j];
+          add(617 + (t ? 4 : 0) + std::min(3, blockers), sgn);
+        }
+      }
+      if (t == 6) {
+        add(625 + std::min(2, adv),
+            sgn * (counts[v][0] + counts[v][1] + counts[v][2]));
+        if (x == 4)
+          add(628, sgn);
+      }
+      if (t <= 2 && adv >= 5 && counts[u][0] + counts[u][2] >= 2)
+        add(629 + t, sgn);
+      if (t <= 2 && major <= 8)
+        add(632 + t, sgn * std::max(0, 7 - dx - dy));
+      if (t == 1) {
+        int legs = 0;
+        for (int j = 0; j < 4; ++j)
+          if (on(x + files[j], y + ranks[j]) && !b[i + files[j] + 9 * ranks[j]])
+            ++legs;
+        add(635 + legs, sgn);
+      }
+    }
+    if (!(mask & 4))
+      continue;
+    // Geometric support is a feature only. Pinned recaptures are checked
+    // separately by the legal exchange search.
+    auto hit = [&](int j) {
+      if (!b[j])
+        return;
+      ++ctrl[u][j];
+      if (!cheapest[u][j] || cost[t] < cheapest[u][j])
+        cheapest[u][j] = cost[t];
+      add(((b[j] >= 'a') == u ? 399 : 448) + 7 * t + kind(b[j]), sgn);
+    };
+    auto at = [&](int a, int d) {
+      if (on(x + a, y + d))
+        hit(i + a + 9 * d);
+    };
+    if (t == 0 || t == 2) {
+      for (int j = 0; j < 4; ++j) {
+        bool screen = t == 2;
+        for (int a = x + files[j], r = y + ranks[j]; on(a, r);
+             a += files[j], r += ranks[j]) {
+          int dest = r * 9 + a;
+          if (!b[dest])
+            continue;
+          if (screen) {
+            screen = false;
+            continue;
+          }
+          hit(dest);
+          break;
+        }
+      }
+    } else if (t == 1) {
+      for (auto const &[a, d] : horse)
+        if (on(x + a, y + d) && !b[i + a / 2 + 9 * (d / 2)])
+          hit(i + a + 9 * d);
+    } else if (t == 3) {
+      at(0, step);
+      if (adv >= 5) {
+        at(1, 0);
+        at(-1, 0);
+      }
+    } else if (t == 5 || t == 4) {
+      int h = t == 5 ? 2 : 1;
+      for (int a : {-h, h})
+        for (int d : {-h, h}) {
+          if (!on(x + a, y + d))
+            continue;
+          if (t == 5 && (adv + step * d > 4 || b[i + a / 2 + 9 * (d / 2)]))
+            continue;
+          if (t == 4 && (adv + step * d > 2 || std::abs(x + a - 4) > 1))
+            continue;
+          hit(i + a + 9 * d);
+        }
+    } else
+      for (int j = 0; j < 4; ++j)
+        if (adv + step * ranks[j] <= 2 && std::abs(x + files[j] - 4) <= 1)
+          at(files[j], ranks[j]);
+  }
+  if (mask & 4)
+    for (int k = 0; k < n; ++k) {
+      int i = list[k], u = b[i] >= 'a', t = kind(b[i]), sgn = u ? -1 : 1;
+      int own = ctrl[u][i], opp = ctrl[1 - u][i];
+      if (own)
+        add(546 + t, sgn);
+      if (!own && opp)
+        add(553 + t, sgn);
+      if (opp > own)
+        add(560 + t, sgn);
+      if (opp && cheapest[1 - u][i] < cost[t])
+        add(567 + t, sgn);
+      if (own >= 2)
+        add(574 + t, sgn);
+      if (opp >= 2)
+        add(581 + t, sgn);
+    }
+}
 } // namespace
+std::array<int, relations> describe(const Position &p) {
+  std::array<int, relations> x{};
+  relations_for(p, 15, [&](int i, int a) { x[i] += a; });
+  return x;
+}
+int direction(char c, Move m) {
+  int df = std::abs(m.to % 9 - m.from % 9),
+      dy = (m.to / 9 - m.from / 9) * (c >= 'a' ? -1 : 1);
+  int category = (!df       ? 0
+                  : dy == 0 ? 1
+                            : 2) *
+                     4 +
+                 (dy < 0 ? 2 : 0) + (df + std::abs(dy) >= 3);
+  return kind(c) * 16 + category;
+}
 int bin(char c, int i) {
   return kind(c) * 50 + (c >= 'a' ? 9 - i / 9 : i / 9) * 5 +
          std::min(i % 9, 8 - i % 9);
@@ -132,21 +303,26 @@ int Model::score(const Position &p) const {
   int sum = 0;
   terms(p, opt[Mobility], opt[Tactical],
         [&](int k, int x) { sum += x * weights[k]; });
+  if (active)
+    relations_for(p, active, [&](int k, int x) { sum += interaction[k] * x; });
   return std::clamp(p.turn == Red ? sum : -sum, -27000, 27000);
 }
 int Model::order(const Position &p, Move m) const {
   char c = p.piece[m.from];
   int to = bin(c, m.to), from = bin(c, m.from);
-  return std::clamp(opt[PositionOrder] * (weights[to] - weights[from]) +
-                        opt[Policy] * policy[to],
-                    -6000, 6000);
+  return std::clamp(
+      opt[PositionOrder] * (weights[to] - weights[from]) +
+          opt[Policy] * policy[to] +
+          (directional ? source[from] + directions[direction(c, m)] : 0),
+      -6000, 6000);
 }
 void Model::set(const std::vector<int> &v) {
   if (v.empty()) {
     *this = Model{};
     return;
   }
-  if (v.size() != Options + features + squares)
+  if (v.size() != v4size &&
+      v.size() != v4size + Methods + relations + squares + direction_bins)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -154,7 +330,32 @@ void Model::set(const std::vector<int> &v) {
   if (v[QDepth] < 0 || v[QDepth] > 16 || v[LateStart] < 1 || v[LMR] < 0 ||
       v[LMR] > 2)
     throw std::invalid_argument("search settings");
+  if (v.size() != v4size) {
+    auto it = v.begin() + v4size;
+    for (int i = 0; i < Methods; ++i)
+      if (it[i] != 0 && it[i] != 1)
+        throw std::invalid_argument("method");
+  }
+  *this = Model{};
   enabled = true;
+  if (v.size() != v4size) {
+    auto it = v.begin() + v4size;
+    std::copy_n(it, Methods, use.begin());
+    it += Methods;
+    std::copy_n(it, relations, interaction.begin());
+    it += relations;
+    std::copy_n(it, squares, source.begin());
+    it += squares;
+    std::copy_n(it, direction_bins, directions.begin());
+    for (int i = 0; i < relations; ++i)
+      if (interaction[i])
+        active |= i < 350                              ? 1
+                  : i < 399                            ? 2
+                  : (i < 497 || (i >= 546 && i < 588)) ? 4
+                                                       : 8;
+    directional = std::any_of(v.begin() + v4size + Methods + relations, v.end(),
+                              [](int n) { return n != 0; });
+  }
   std::copy_n(v.begin(), Options, opt.begin());
   std::copy_n(v.begin() + Options, features, weights.begin());
   std::copy_n(v.begin() + Options + features, squares, policy.begin());

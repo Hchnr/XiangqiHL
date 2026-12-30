@@ -23,16 +23,62 @@ enum Option {
   Tactical,
   Options
 };
+// Optional v5 suffix. Indices are shared with hl/layout.py.
+constexpr int v4size = Options + features + squares, relations = 640,
+              direction_bins = 112;
+enum Method {
+  Partial,
+  RootEffort,
+  QReject,
+  SEEOrder,
+  QRecap,
+  Futility,
+  Reverse,
+  LMP,
+  Reduce,
+  OneReply,
+  CheckExtend,
+  ReTake,
+  QLimit,
+  Penalty,
+  DualKiller,
+  CaptureHistory,
+  Continuation,
+  Escape,
+  Drop,
+  CenterCheck,
+  Passed,
+  Razor,
+  IID,
+  QHint,
+  QFutility,
+  FastRoot,
+  Improve,
+  ProtectPV,
+  KExchange,
+  QuietSEE,
+  QSafety,
+  RootCheck,
+  Methods
+};
 struct Model {
   bool enabled = false;
   std::array<int, Options> opt{};
   std::array<int, features> weights{};
   std::array<int, squares> policy{};
+  std::array<int, Methods> use{};
+  std::array<int, relations> interaction{};
+  std::array<int, squares> source{};
+  std::array<int, direction_bins> directions{};
+  int active = 0;
+  bool directional = false;
   void set(const std::vector<int> &);
   int score(const Position &) const;
   int order(const Position &, Move) const;
 };
 int bin(char, int);
+int direction(char, Move);
+std::array<int, relations> describe(const Position &);
 std::array<int, features> extract(const Position &);
 std::vector<int> load_model(const std::string &);
 } // namespace xq
