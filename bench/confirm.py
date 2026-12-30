@@ -43,18 +43,20 @@ def check(g):
 
 
 def work(task):
-    stage, i = task
+    stage, i, player = task
     op = pools["ladder" if stage in TIERS else stage][i]
     pair = f"{stage}-{i:03}"
     mode = stage if stage in TIERS else "smoke"
     opp = "pika" if stage in TIERS else "NoFit" if stage == "ablate" else "B0"
     games = []
     for c in "wb" if op["seed"] % 2 else "bw":
-        g = play(op, pair, c, mode, batch.cores, matchup=["HL", opp], commands=commands)
+        g = play(
+            op, pair, c, mode, batch.cores, matchup=[player, opp], commands=commands
+        )
         check(g)
         if stage in TIERS and "failure" not in g:
             replay = play(
-                op, pair, c, mode, batch.cores, matchup=["HL", opp], commands=commands
+                op, pair, c, mode, batch.cores, matchup=[player, opp], commands=commands
             )
             assert g["moves"] == replay["moves"] and g["result"] == replay["result"]
             assert [h["nodes"] for h in replay["trace"]] == [
@@ -66,9 +68,12 @@ def work(task):
 
 
 def partition(stage, part):
-    if stage == "ladder":
-        return [(s, i) for i in range(64) for s in TIERS if i % 2 == part]
-    return [(stage, i) for i in range(part, len(pools[stage]), 2)]
+    if stage in ("ladder", "baseline"):
+        player = "B0" if stage == "baseline" else "HL"
+        return [
+            (s, i, player) for i in range(part, len(pools["ladder"]), 2) for s in TIERS
+        ]
+    return [(stage, i, "HL") for i in range(part, len(pools[stage]), 2)]
 
 
 def run(root, part, stages, jobs):
@@ -138,11 +143,14 @@ def summary(root, stage, pool_path=Path("pools.json")):
     pools = json.loads(pool_path.read_bytes())
     assert parts[0]["host"] != parts[1]["host"]
     cfg = json.loads((root / "series/config.json").read_bytes())
-    tags = TIERS if stage == "ladder" else [stage]
+    pool_name = "ladder" if stage == "baseline" else stage
+    tags = TIERS if pool_name == "ladder" else [stage]
     for n, part in enumerate(parts):
         assert part["part"] == n and part["stage"] == stage
         assert part["inputs"] == cfg["inputs"]
-        expected = {f"{t}-{i:03}" for t in tags for i in range(n, len(pools[stage]), 2)}
+        expected = {
+            f"{t}-{i:03}" for t in tags for i in range(n, len(pools[pool_name]), 2)
+        }
         assert set(part["games"]) == expected
     assert all(
         p["winner"] == identity(w["v"]) and p["manual"] == identity(w["manual"])
@@ -163,7 +171,7 @@ def summary(root, stage, pool_path=Path("pools.json")):
                     g["moves"][: g["prefix"]] == op["moves"]
                     and op["family_id"] == g["family_id"]
                 )
-                assert g["engine_ids"][c] == "HL"
+                assert g["engine_ids"][c] == ("B0" if stage == "baseline" else "HL")
                 opp = "pika" if tag in TIERS else "NoFit" if tag == "ablate" else "B0"
                 assert g["engine_ids"][1 - c] == opp
                 assert g["clock"] == ([0, 0] if tag in TIERS else [10000, 100])
@@ -207,7 +215,9 @@ if __name__ == "__main__":
     ap.add_argument("root", type=Path)
     ap.add_argument("action", choices=["run", "summary"])
     ap.add_argument(
-        "stages", nargs="+", choices=["smoke", "pre", "confirm", "ablate", "ladder"]
+        "stages",
+        nargs="+",
+        choices=["smoke", "pre", "confirm", "ablate", "ladder", "baseline"],
     )
     ap.add_argument("--part", type=int, choices=[0, 1], default=0)
     ap.add_argument("--jobs", type=int, default=44)

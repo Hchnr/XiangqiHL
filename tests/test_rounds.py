@@ -5,7 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from arena.referee import START
-from bench.confirm import check
+from bench.confirm import TIERS, check, partition
 from learn.duel import aggregate
 from learn.model import identity, initial
 from learn.propose import propose, seed
@@ -77,6 +77,16 @@ class Selection(unittest.TestCase):
         self.assertEqual(
             row(record), row(json.loads(json.dumps(record, sort_keys=True)))
         )
+
+    def test_paired_calibration(self):
+        with patch("bench.confirm.pools", {"ladder": list(range(64))}, create=True):
+            for role, engine in [("ladder", "HL"), ("baseline", "B0")]:
+                a, b = (set(partition(role, i)) for i in [0, 1])
+                self.assertFalse(a & b)
+                self.assertEqual(
+                    a | b, {(t, i, engine) for t in TIERS for i in range(64)}
+                )
+                self.assertTrue(all(i % 2 == 0 for _, i, _ in a))
 
     def test_no_false_draw(self):
         with self.assertRaises(AssertionError):
