@@ -104,5 +104,29 @@ class Series300(unittest.TestCase):
                     series.check_round(root, corrupt, 201, series.BASE, 196, 0, {series.PARENT}, recipes, {}, pools)
 
 
+    def test_schedule_order(self):
+        groups = [series.FIRST_GROUP] + [f'组{i:02}' for i in range(19)]
+        rows = {m + g: None for m in series.OBJECTIVES for g in groups}
+        recipes = series.schedule(rows)
+
+        def key(spec):
+            kind, value = spec
+            return kind, tuple(value) if isinstance(value, list) else value
+
+        keys = [key(r) for r in recipes]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertEqual(len(keys), len(rows) + len(METHODS) + len(METHODS) * (len(METHODS) - 1) // 2)
+        self.assertTrue(all(r[0] == 'fit' for r in recipes[:3]))
+        self.assertEqual([r[1] for r in recipes[:3]], [m + series.FIRST_GROUP for m in series.OBJECTIVES[:3]])
+        on = set(series.flags(series.BASE))
+        first_search = next(r for r in recipes if r[0] == 'search')
+        self.assertTrue(set(first_search[1]) <= set(series.DEPTH))
+        self.assertFalse(set(first_search[1]) & on)
+        fits = [r[1] for r in recipes[:100] if r[0] == 'fit']
+        self.assertEqual({m for m in series.OBJECTIVES for n in fits if n.startswith(m)}, set(series.OBJECTIVES))
+        searches = [r for r in recipes[:100] if r[0] == 'search']
+        self.assertTrue(all(not (set(s[1]) & on) for s in searches))
+
+
 if __name__ == '__main__':
     unittest.main()

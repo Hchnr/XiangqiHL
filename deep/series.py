@@ -13,7 +13,7 @@ from pathlib import Path
 import xq_native as xq
 from bench.archive import digest, durable, encoded, sync_dir
 from deep.mine import BASE, PARENT, SIZES
-from hl.layout import EXTRA, METHODS, PRIOR, SOURCE, V4, W
+from hl.layout import EXTRA, METHODS, PRIOR, SOURCE, V4, W, flags
 from learn.duel import NODES, aggregate, pair
 from learn.model import identity
 from learn.run import save
@@ -40,18 +40,51 @@ def write_once(path, value):
         save(path, raw)
 
 
+DEPTH = ('checkextend', 'onereply', 'retake', 'iid', 'improve', 'protectpv',
+         'reduce', 'futility', 'razor', 'lmp', 'reverse', 'drop')
+OBJECTIVES = ('难例残差', '时序', '胜负', '分歧胜负', '反例排序', '叶子胜负')
+FIRST_GROUP = '全特征联合'
+
+
 def schedule(rows):
-    # Interleave distinct learned objectives and one-/two-switch search
-    # interventions. Proposals operate on the current retained parent.
-    fits = [('fit', name) for name in sorted(rows)]
-    searches = [('search', list(names)) for width in (1, 2)
-                for names in itertools.combinations(METHODS, width)]
+    # Three fitted tables per search flip. Objectives rotate starting with
+    # hard-case residuals and time-weighted targets, feature groups rotate
+    # starting with the joint full-feature row, and switches that are off in
+    # R196 are tried before anything that would turn off a working switch.
+    # Proposals operate on the current retained parent.
+    objectives = [m for m in OBJECTIVES if any(k.startswith(m) for k in rows)]
+    if objectives:
+        parsed = {}
+        for k in rows:
+            m = next((m for m in objectives if k.startswith(m)), None)
+            if m is not None:
+                parsed[m + k[len(m):]] = (m, k[len(m):])
+        groups = sorted({g for _, g in parsed.values()})
+        if FIRST_GROUP in groups:
+            groups.remove(FIRST_GROUP)
+            groups.insert(0, FIRST_GROUP)
+        fits = [('fit', m + g) for g in groups for m in objectives if m + g in rows]
+    else:
+        fits = [('fit', name) for name in sorted(rows)]
+    enabled = set(flags(BASE))
+    off = [m for m in METHODS if m not in enabled]
+    depth = [m for m in DEPTH if m in off] + [m for m in off if m not in DEPTH]
+    off_singles = [('search', [m]) for m in depth]
+    on_singles = [('search', [m]) for m in METHODS if m in enabled]
+    pairs = [('search', list(p)) for p in itertools.combinations(depth, 2)]
+    pairs += [('search', list(p)) for p in itertools.combinations(METHODS, 2)
+              if not set(p) <= set(off)]
+    searches = off_singles + pairs + on_singles
     out = []
-    for a, b in itertools.zip_longest(searches, fits):
-        if a is not None:
-            out.append(a)
-        if b is not None:
-            out.append(b)
+    fi = si = 0
+    while fi < len(fits) or si < len(searches):
+        for _ in range(3):
+            if fi < len(fits):
+                out.append(fits[fi])
+                fi += 1
+        if si < len(searches):
+            out.append(searches[si])
+            si += 1
     return out
 
 
