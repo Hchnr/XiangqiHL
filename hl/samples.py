@@ -32,7 +32,7 @@ SIZES = dict(
 )
 
 
-def prepare(pool, previous, m1, out):
+def prepare(pool, previous, m1, out, *, newer=(), sizes=SIZES, start=SEED):
     seen = set()
 
     def exclude(seq):
@@ -48,11 +48,15 @@ def prepare(pool, previous, m1, out):
             exclude(op["moves"])
     for op in json.loads((previous / "extra-openings.json").read_bytes()):
         exclude(op["moves"])
-    todo = [k for k, v in SIZES.items() for _ in range(v)]
-    random.Random(SEED).shuffle(todo)
-    splits = {k: [] for k in SIZES}
+    for root in newer:
+        for ops in json.loads((root / "pools.json").read_bytes()).values():
+            for op in ops:
+                exclude(op["moves"])
+    todo = [k for k, v in sizes.items() for _ in range(v)]
+    random.Random(start).shuffle(todo)
+    splits = {k: [] for k in sizes}
     for seed, m in enumerate(
-        pool.imap(sample, range(SEED, SEED + len(todo) * 2), chunksize=48), SEED
+        pool.imap(sample, range(start, start + len(todo) * 2), chunksize=48), start
     ):
         if not m:
             continue
@@ -72,9 +76,9 @@ def prepare(pool, previous, m1, out):
         )
         if not todo:
             break
-    assert {k: len(v) for k, v in splits.items()} == SIZES
+    assert {k: len(v) for k, v in splits.items()} == sizes
     save(out / "pools.json", encoded(splits))
-    print(SIZES, digest(out / "pools.json"))
+    print(sizes, digest(out / "pools.json"))
 
 
 def choose(trace, rng):
@@ -104,13 +108,13 @@ def choose(trace, rng):
     return picked
 
 
-def generate(task):
+def generate(task, *, base=BASE, pick=choose, augment=None):
     i, op = task
     rng = random.Random(op["seed"])
     g = xq.Game()
     for m in op["moves"]:
         g.push(m)
-    players = [engine(BASE), engine(BASE)]
+    players = [engine(base), engine(base)]
     trace = []
     moves = []
     while (v := g.verdict())[0] == "*":
@@ -128,7 +132,7 @@ def generate(task):
                 s,
                 pv[0],
                 r["depth"],
-                xq.model_score(g, BASE),
+                xq.model_score(g, base),
                 len(r["lines"]),
                 r["nodes"],
                 r["qnodes"],
@@ -136,12 +140,13 @@ def generate(task):
         )
         moves.append(m)
         g.push(m)
-    picked = choose(trace, rng)
+    picked = pick(trace, rng)
     g = xq.Game()
     for m in op["moves"]:
         g.push(m)
-    teacher = engine(BASE)
+    teacher = engine(base)
     records = []
+    tests = []
     for j, m in enumerate(moves):
         if j in picked:
             hard = picked[j] != "phase"
@@ -158,6 +163,8 @@ def generate(task):
                     r["lines"][:2] if hard else r["lines"][:1],
                 ]
             )
+            if augment:
+                augment(tests, j, trace[j], r, g, teacher)
         g.push(m)
     assert g.verdict() == v
     return dict(
@@ -169,10 +176,11 @@ def generate(task):
         result=v[0],
         reason=v[1],
         final=g.fen(),
+        **({"probes": tests} if augment else {}),
     )
 
 
-def collect(pool, root, part):
+def collect(pool, root, part, generator=generate):
     training = json.loads((root / "pools.json").read_bytes())["train"]
     assert (
         identity(BASE)
@@ -183,7 +191,7 @@ def collect(pool, root, part):
         if f.exists():
             continue
         results = pool.map(
-            generate,
+            generator,
             [(i, training[i]) for i in range(k * 256, (k + 1) * 256)],
             chunksize=1,
         )

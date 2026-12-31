@@ -40,6 +40,9 @@ constexpr uint64_t token(int i, char c) {
   return (x ^ (x >> 32)) * 0xd6e8feb86659fd93ULL;
 }
 void relocate(Position &b, Move m) {
+  b.ranks[m.from / 9] &= ~(1u << (m.from % 9));
+  b.files[m.from % 9] &= ~(1u << (m.from / 9));
+  b.occupy(m.to);
   char p = b.piece[m.from];
   if (type(p) == 'K')
     b.king[color(p)] = m.to;
@@ -67,20 +70,14 @@ void generate(const Position &b, int from, std::vector<Move> &out) {
   switch (t) {
   case 'R':
   case 'C':
-    for (const auto &[a, d] : straight) {
-      bool screen = false;
-      for (int f = x + a, r = y + d; on(f, r); f += a, r += d) {
-        if (!b.piece[sq(f, r)]) {
-          if (!captures && !screen)
-            add(f, r);
-        } else if (t == 'C' && !screen)
-          screen = true;
-        else {
-          add(f, r);
-          break;
-        }
-      }
-    }
+    b.rays(from, [&](int first, int second, int space, int step) {
+      if constexpr (!captures)
+        for (int k = 1; k <= space; ++k)
+          out.push_back({from, from + step * k});
+      int to = t == 'C' ? second : first;
+      if (to >= 0 && color(b.piece[to]) != us && type(b.piece[to]) != 'K')
+        out.push_back({from, to});
+    });
     break;
   case 'N':
     for (const auto &[a, d] : horse)
@@ -113,6 +110,29 @@ void generate(const Position &b, int from, std::vector<Move> &out) {
   }
 }
 } // namespace
+
+const std::array<Position::Rays, 10240> Position::lines = [] {
+  std::array<Position::Rays, 10240> out{};
+  for (int j = 0; j < 10; ++j)
+    for (int m = 0; m < 1024; ++m) {
+      auto scan = [&](int d) {
+        Ray r{10, 10, 0};
+        for (int k = j + d; k >= 0 && k < 10; k += d) {
+          if (m & (1 << k)) {
+            if (r.first < 10) {
+              r.second = k;
+              break;
+            }
+            r.first = k;
+          } else if (r.first == 10)
+            ++r.space;
+        }
+        return r;
+      };
+      out[j * 1024 + m] = {scan(1), scan(-1)};
+    }
+  return out;
+}();
 
 Move Move::parse(std::string_view s) {
   auto decode = [](char f, char r) {
@@ -178,6 +198,7 @@ Position Position::parse(std::string_view fen) {
           throw std::invalid_argument("bad general");
         b.king[color(p)] = i;
       }
+      b.occupy(i);
       b.piece[i] = p;
       b.placement ^= token(i, p);
       ++b.pieces;
@@ -222,27 +243,23 @@ std::string Position::fen() const {
 // geometric check squares. Legal recaptures for chase are tested separately.
 bool Position::attacked(Side victim) const {
   const int x = file(king[victim]), y = rank(king[victim]);
-  for (const auto &[a, d] : straight) {
-    bool screen = false;
-    for (int f = x + a, r = y + d; on(f, r); f += a, r += d) {
-      char p = piece[sq(f, r)];
-      if (!p)
-        continue;
-      if (color(p) != victim) {
-        char t = type(p);
-        if (screen && t == 'C')
-          return true;
-        if (!screen && (t == 'R' || (t == 'K' && a == 0)))
-          return true;
-        if (!screen && t == 'P' && f == x + a && r == y + d &&
-            (d == 0 || d == (victim == Red ? 1 : -1)))
-          return true;
-      }
-      if (screen)
-        break;
-      screen = true;
-    }
-  }
+  const int k = king[victim];
+  const char offset = victim == Red ? 32 : 0;
+  const char cannon = 'C' + offset, rook = 'R' + offset, soldier = 'P' + offset,
+             general = 'K' + offset;
+  bool check = false;
+  rays(k, [&](int a, int b, int space, int delta) {
+    if (a < 0)
+      return;
+    char t = piece[a];
+    const bool vertical = std::abs(delta) == 9;
+    check |= t == rook || (t == general && vertical) ||
+             (t == soldier && !space &&
+              (!vertical || delta == (victim == Red ? 9 : -9))) ||
+             (b >= 0 && piece[b] == cannon);
+  });
+  if (check)
+    return true;
   for (const auto &[a, d] : horse) {
     if (!on(x + a, y + d))
       continue;

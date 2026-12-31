@@ -14,9 +14,9 @@ from hl.samples import generate
 from learn.run import save
 
 
-def verify(pair):
+def verify(pair, generator=generate):
     op, game = pair
-    assert encoded(generate((game["index"], op))) == encoded(game)
+    assert encoded(generator((game["index"], op))) == encoded(game)
     r = Referee()
     for move in op["moves"] + game["moves"]:
         r.push(move)
@@ -29,10 +29,13 @@ def verify(pair):
     for j, group, n, d, lines in game["labels"]:
         stats[group] += 1
         stats["disagree"] += lines[0][1][0] != game["trace"][j][1]
+    for probe in game.get("probes", []):
+        stats["probed"] += 1
+        stats["confirmed"] += probe["gap"] >= 90
     return stats
 
 
-def run(root, part, pool):
+def run(root, part, pool, checker=verify):
     ops = json.loads((root / "pools.json").read_bytes())["train"]
     summary = Counter()
     inputs = {}
@@ -44,7 +47,7 @@ def run(root, part, pool):
             time.sleep(1)
         data = json.loads(gzip.decompress(f.read_bytes()))
         assert [x["index"] for x in data] == list(range(n * 256, n * 256 + 256))
-        rows = pool.map(verify, [(ops[r["index"]], r) for r in data], chunksize=1)
+        rows = pool.map(checker, [(ops[r["index"]], r) for r in data], chunksize=1)
         inputs[f.name] = digest(f)
         for row in rows:
             summary.update(row)

@@ -31,6 +31,40 @@ struct Position {
   // Derived fields for early exits. They never decide a repetition by hash.
   int pieces = 0, attackers = 0;
   uint64_t placement = 0;
+  // Occupancy only, always refreshed by relocate(). Each byte of a ray
+  // entry is a coordinate, with 10 denoting the edge of the board.
+  std::array<uint16_t, 10> ranks{};
+  std::array<uint16_t, 9> files{};
+  void occupy(int i) {
+    ranks[i / 9] |= 1u << (i % 9);
+    files[i % 9] |= 1u << (i / 9);
+  }
+  struct Ray {
+    int8_t first, second, space;
+  };
+  struct Rays {
+    Ray pos, neg;
+  };
+  static const std::array<Rays, 10240> lines;
+  template <class F> void rays(int i, F fn) const {
+    const int x = i % 9, y = i / 9;
+    auto translate = [](int a, int base, int step) {
+      return a == 10 ? -1 : base + a * step;
+    };
+    auto emit = [&](Ray a, int base, int step, int delta) {
+      fn(translate(a.first, base, step), translate(a.second, base, step),
+         int(a.space), delta);
+    };
+    // The horizontal line is one square shorter than a file.
+    auto h = lines[x * 1024 + ranks[y]];
+    if (h.pos.first == 10)
+      --h.pos.space;
+    emit(h.pos, 9 * y, 1, 1);
+    emit(h.neg, 9 * y, 1, -1);
+    const auto &v = lines[y * 1024 + files[x]];
+    emit(v.pos, x, 9, 9);
+    emit(v.neg, x, 9, -9);
+  }
   static Position parse(std::string_view);
   std::string fen() const;
   bool attacked(Side victim) const;
