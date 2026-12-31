@@ -2,6 +2,18 @@
 
 M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端、确定性棋谱回放和验收套件。M1 提供独立运行的 B0 基线和分档评测工具。当前优先提升整盘棋力。棋规、历史约束和与外库的差异见 [rules/README.md](rules/README.md)。
 
+## 运行 R595
+
+第六批以 R397 为父版，完成第 501–600 轮实验。最终暂留 R595。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
+
+```bash
+cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build-engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl600/selected.txt
+```
+
+模型和对照位于 `models/hl600/`，对照只移除本批新增的拟合权重并保留新增搜索开关。全部候选都可以用差分还原。详见[复验步骤](bench/hl600.md)与[选型协议](hl/PROTOCOL.md)。
+
 ## 运行 R397
 
 第四批以 R294 为父版，完成第 301–400 轮实验。最终暂留 R397。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
@@ -12,7 +24,7 @@ cmake --build build-engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl400/selected.txt
 ```
 
-模型和对照位于 `models/hl400/`，对照只移除本批新增的拟合权重并保留新增搜索开关。全部候选都可以用差分还原。详见[复验步骤](bench/hl400.md)与[选型协议](hl/PROTOCOL.md)。第五批 R401–R500 未晋级，仍以 R397 为最新正式模型，记录见[第五批复验与记录](bench/hl500.md)。
+模型和对照位于 `models/hl400/`，对照只移除本批新增的拟合权重并保留新增搜索开关。全部候选都可以用差分还原。详见[复验步骤](bench/hl400.md)与[选型协议](hl/PROTOCOL.md)。第五批 R401–R500 未晋级，记录见[第五批复验与记录](bench/hl500.md)；第六批 R501–R600 晋级 R595，最新正式模型为 R595，记录见[第六批复验与记录](bench/hl600.md)。
 
 ## 运行 R294
 
