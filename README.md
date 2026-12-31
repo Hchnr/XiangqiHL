@@ -2,17 +2,29 @@
 
 M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端、确定性棋谱回放和验收套件。M1 提供独立运行的 B0 基线和分档评测工具。当前优先提升整盘棋力。棋规、历史约束和与外库的差异见 [rules/README.md](rules/README.md)。
 
+## 运行 R294
+
+第三批以 R196 为父版，完成第 201–300 轮实验。最终暂留 R294。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
+
+```bash
+cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build-engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl300/selected.txt
+```
+
+模型和对照位于 `models/hl300/`，对照只移除本批新增的拟合权重并保留新增搜索开关。全部候选都可以用差分还原。详见[复验步骤](bench/hl300.md)与[选型协议](hl/PROTOCOL.md)。
+
 ## 运行 R196
 
 第二批以 R096 为父版，完成第 101–200 轮实验，40 轮搜索、60 轮学习。最终暂留 R196。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。下列命令运行与等时赛相同的配置。
 
 ```bash
-cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF -DXQ_TARGETED_EXCHANGE=OFF
+cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
 cmake --build build-engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl200/selected.txt
 ```
 
-可在另一构建目录开启 `-DXQ_TARGETED_EXCHANGE=ON`，从落点反查合法回吃，减少生成无关吃子的开销。这项优化在选手冻结后实现，等时赛仍用上面的版本。模型和对照位于 `models/hl200/`。全部候选都可以用差分还原。详见[复验步骤](bench/hl200.md)与[选型协议](hl/PROTOCOL.md)。
+构建默认开启 `-DXQ_TARGETED_EXCHANGE=ON` 并共享增量射线，与等时确认所用版本搜索值一致。传 `-DXQ_TARGETED_EXCHANGE=OFF` 可回到只保留共享射线的构建。模型和对照位于 `models/hl200/`。全部候选都可以用差分还原。详见[复验步骤](bench/hl200.md)与[选型协议](hl/PROTOCOL.md)。
 
 ## 运行 R096（v0.0.4）
 
