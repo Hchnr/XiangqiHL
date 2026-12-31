@@ -12,7 +12,7 @@ cmake --build build-engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl400/selected.txt
 ```
 
-模型和对照位于 `models/hl400/`，对照只移除本批新增的拟合权重并保留新增搜索开关。全部候选都可以用差分还原。详见[复验步骤](bench/hl400.md)与[选型协议](hl/PROTOCOL.md)。
+模型和对照位于 `models/hl400/`，对照只移除本批新增的拟合权重并保留新增搜索开关。全部候选都可以用差分还原。详见[复验步骤](bench/hl400.md)与[选型协议](hl/PROTOCOL.md)。第五批 R401–R500 未晋级，仍以 R397 为最新正式模型，记录见[第五批复验与记录](bench/hl500.md)。
 
 ## 运行 R294
 
