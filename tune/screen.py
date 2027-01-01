@@ -4,6 +4,7 @@ import argparse
 import gzip
 import json
 from multiprocessing import Pool
+from string import hexdigits
 from pathlib import Path
 
 import xq_native as xq
@@ -52,10 +53,19 @@ def verify_record(data, slot, tasks):
     for k in ("i", "model", "screen", "anchor"):
         if data[k] != expected[k]:
             raise ValueError(f"mismatched {k} for experiment {slot}")
-    if slot >= NEXT and (
-        data.get("parent") != S46 or data.get("anchor_model") != PARENT
-    ):
-        raise ValueError("wrong S46 or R595 binding")
+    if slot >= NEXT:
+        if data.get("parent") != S46 or data.get("anchor_model") != PARENT:
+            raise ValueError("wrong S46 or R595 binding")
+        native = data.get("native", "")
+        if (
+            not isinstance(native, str)
+            or len(native) != 64
+            or any(c not in hexdigits for c in native)
+            or not {"pools", "nodes", "passed"} <= data.keys()
+        ):
+            raise ValueError("incomplete S46 screening header")
+        for task, p in zip(tasks, data["pairs"], strict=True):
+            validate_games(task[0], p, NODES, replay=False)
     for k, value in dict(
         parent=identity(tasks[0][2]),
         anchor_model=PARENT,
@@ -103,7 +113,7 @@ def replay_pair(entry):
     return validate_games(task[0], pair, NODES, replay=True)
 
 
-def run(root, pool, slots, audit, replay=False):
+def run(root, pool, slots, audit, replay=False, resume=False):
     if digest(root / "pools.json") != SHA:
         raise ValueError("unexpected opening pool")
     pools = json.loads((root / "pools.json").read_bytes())
@@ -115,7 +125,7 @@ def run(root, pool, slots, audit, replay=False):
         engine(v)  # Reject unsupported formats before launching worker jobs.
         tasks = jobs(pools, i, v, base)
         path = root / f"pilot{i:02}.gz"
-        if audit or replay:
+        if audit or replay or (resume and path.exists()):
             data = json.loads(gzip.decompress(path.read_bytes()))
             pairs = data["pairs"]
             scores = verify_record(data, i, tasks)
@@ -164,6 +174,11 @@ if __name__ == "__main__":
         action="store_true",
         help="check saved games without searching again",
     )
+    action.add_argument(
+        "--resume",
+        action="store_true",
+        help="replay existing archives and play only missing candidates",
+    )
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        run(args.root, pool, args.slots, args.audit, args.replay)
+        run(args.root, pool, args.slots, args.audit, args.replay, args.resume)

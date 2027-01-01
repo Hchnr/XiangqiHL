@@ -2,6 +2,7 @@ from pathlib import Path
 import unittest
 
 from learn.model import engine, identity
+from tune.openings import SHA
 from tune.recipes import NEXT, PARENT, S46, variants
 from tune.screen import jobs, replay_pair, summarize, verify_record
 from tune.retest import BLOCKS, COUNT, REFINEMENTS, RESERVED, allocate
@@ -129,6 +130,56 @@ class FixedOpponent(unittest.TestCase):
         p["anchor"][0] = p["screen"][0]
         with self.assertRaises(ValueError):
             jobs(p, 0, [], [])
+
+    def test_s46_binding_and_budget(self):
+        base, recipes = variants()
+        parent = recipes[46][1]
+        v = recipes[NEXT][1]
+        tasks = [
+            (
+                dict(family_id=str(i)),
+                v,
+                parent if i < 64 else base,
+                "screen" if i < 64 else "anchor",
+            )
+            for i in range(80)
+        ]
+        pairs = [
+            dict(
+                family=op["family_id"],
+                role=role,
+                games=[
+                    dict(result="1-0", moves=["a3a4"], trace=[[2000, 1400, 3, 8]]),
+                    dict(result="0-1", moves=["i3i4"], trace=[[2000, 1100, 4, -8]]),
+                ],
+            )
+            for op, _, _, role in tasks
+        ]
+        data = dict(
+            i=NEXT,
+            model=identity(v),
+            parent=S46,
+            anchor_model=PARENT,
+            native="1" * 64,
+            pools=SHA,
+            nodes=2000,
+            pairs=pairs,
+            **summarize(tasks, pairs),
+        )
+        self.assertTrue(verify_record(data, NEXT, tasks)["passed"])
+        for key in ("native", "nodes", "pools", "passed", "parent", "anchor_model"):
+            bad = data.copy()
+            del bad[key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_record(bad, NEXT, tasks)
+        # These corruptions do not affect any published win/draw/loss count.
+        g = pairs[-1]["games"][1]
+        g["trace"][0][0] -= 1
+        with self.assertRaisesRegex(ValueError, "node budget"):
+            verify_record(data, NEXT, tasks)
+        g["result"] = "*"
+        with self.assertRaisesRegex(ValueError, "incomplete game"):
+            verify_record(data, NEXT, tasks)
 
     def test_rank_complete_slate_only(self):
         results = {i: dict(passed=False) for i in REFINEMENTS}
