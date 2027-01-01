@@ -854,3 +854,13 @@ python3 -m tune.challenge "$window" "$PWD/build/dev/b0" --window --workers 8 --t
 python3 -m tune.retest "$window" baseline156 --workers 8
 python3 -m tune.results
 ```
+
+### S156 外部校准复跑
+
+继续使用原校准的 256 个开局，每个开局换色。本引擎每着 32,000 节点，皮卡鱼每着 300 节点。复跑需要保留原校准目录 `$run`、S70 的 `$next_run`、S156 的 `$window`，以及 S156 等时验证时绑定的程序。下例的 `$cpu` 是一个可用的 CPU 编号，也可为 `--cpu` 传入多个互不重复的编号。
+
+```bash
+python3 -m tune.calibrate "$run" "$PWD/build/dev/b0" --window "$next_run" "$window" --cpu "$cpu"
+```
+
+程序先检查模型、开局、引擎与校准清单，重放 R595、S46、S70 各 256 对棋谱并核对旧报告。随后只为 S156 补齐缺少的对局，结果保存在 `$window/calibration`。报告中的分差是 S156 减去 S70。四组逐对成绩齐备后，`python3 -m tune.results` 还会计算 S156 与 S46、R595 的同开局分差。
