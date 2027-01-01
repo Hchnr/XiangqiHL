@@ -1,0 +1,97 @@
+import unittest
+from importlib.util import find_spec
+
+import xq_native as xq
+from learn.model import engine
+
+
+@unittest.skipUnless(find_spec("numpy"), "requires NumPy")
+class PairedLeaves(unittest.TestCase):
+    def test_restore_history_and_repeat_forced_scores(self):
+        from tune.paired import parent, replay, stable_leaf
+
+        base = parent()
+        search = engine(base)
+        game = xq.Game()
+        history = []
+        for played in ("b0c2", "b9c7"):
+            before = game.state()
+            moves = []
+            expected = []
+            for move in game.legal():
+                row = stable_leaf(search, base, game, move)
+                self.assertEqual(game.state(), before)
+                if row is not None:
+                    moves.append(move)
+                    expected.append(row[0])
+                    if len(moves) == 2:
+                        break
+            self.assertEqual(len(moves), 2)
+            actual = replay(([base, base], [(history, *moves)]))
+            self.assertEqual(actual, [expected + expected])
+            game.push(played)
+            history.append(played)
+        self.assertEqual([game.pop(), game.pop()], history[::-1])
+        self.assertEqual(game.fen(), xq.START)
+
+    def test_new_horizon_rejects_unstable_stand_pat(self):
+        from unittest.mock import Mock
+        from tune.paired import parent, stable_leaf
+
+        base = parent()
+        game = xq.Game()
+        game.push("b0c2")
+        score = -xq.model_score(game, base)
+        game.pop()
+        search = Mock()
+        search.run.side_effect = [
+            dict(depth=3, lines=[(score, ["b0c2"], True)]),
+            dict(depth=1, lines=[(score, ["b0c2", "b9c7"], True)]),
+        ]
+        self.assertIsNone(stable_leaf(search, base, game, "b0c2"))
+        self.assertEqual(search.clear.call_count, 2)
+        self.assertEqual(game.fen(), xq.START)
+
+    def test_split_swap_and_frozen_material(self):
+        import numpy as np
+        from hl.layout import W
+        from tune.paired import fit, parent
+
+        base = parent()
+        diff = np.zeros((32, 1017), dtype=np.int16)
+        diff[:, 357] = 1
+        diff[:, 350] = -1
+        meta = np.zeros((32, 7), dtype=int)
+        meta[:, 0] = np.arange(len(meta))
+        meta[:, 2] = 180
+        meta[:, 4] = 50
+        expected = dict(fit(base, meta, diff))
+        self.assertNotEqual(expected["pair_core"], base)
+        for v in expected.values():
+            self.assertEqual(v[W + 350 : W + 356], base[W + 350 : W + 356])
+            self.assertEqual(v[-226:], base[-226:])
+        held = meta[:, 0] % 8 == 0
+        meta[held, 2:6] = (-600, 900, 50, -200)
+        diff[held] *= -5
+        self.assertEqual(dict(fit(base, meta, diff)), expected)
+        meta[:, [2, 3, 4, 5]] = meta[:, [3, 2, 5, 4]]
+        self.assertEqual(dict(fit(base, meta, -diff)), expected)
+
+    def test_regret_and_clustered_differences(self):
+        import numpy as np
+        from tune.paired import measure
+
+        games = np.array([0, 0, 8, 16])
+        target = np.array([100, -100, 40, 0])
+        scores = np.array([[0, 10], [40, -20], [30, 0], [50, -10]])
+        r = measure(games, target, scores)
+        self.assertEqual((r["held"], r["games"], r["hard"]), (4, 3, 2))
+        self.assertEqual([c["mean"] for c in r["hard_credit"]], [0.25, 1.0])
+        self.assertEqual([c["mean"] for c in r["regret"]], [37.5, 5.0])
+        self.assertIsNone(r["hard_credit"][1]["se_diff"])
+        empty = measure(games, target // 2, scores)
+        self.assertIsNone(empty["hard_credit"][0]["mean"])
+        self.assertAlmostEqual(
+            r["regret"][1]["se_diff"], np.linalg.norm([-85, 52.5, 32.5]) / 4
+        )
+        self.assertEqual(measure(games, -target, -scores), r)
