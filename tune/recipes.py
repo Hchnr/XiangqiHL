@@ -19,6 +19,8 @@ CONTEXT = range(121, 137)
 BALANCE = range(137, 145)
 WINDOW = range(145, 157)
 SCALE = range(157, 165)
+FORKS = range(165, 173)
+S156_SLOTS = range(SCALE.start, FORKS.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
@@ -35,7 +37,7 @@ def read(path, expected, size=SIZE):
 
 
 def parent_sha(slot):
-    if slot in SCALE:
+    if slot in S156_SLOTS:
         return S156
     if slot in S70_SLOTS:
         return S70
@@ -43,7 +45,7 @@ def parent_sha(slot):
 
 
 def primary(slot, base):
-    if slot in SCALE:
+    if slot in S156_SLOTS:
         return read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
     if slot < NEXT:
         return base
@@ -482,3 +484,25 @@ def scale_variants():
         v = parent + [round(k * x) for x in transfer[-75:]]
         out.append((f"S156 scale70 x {k}", v))
     return base, dict(zip(SCALE, out, strict=True))
+
+
+def fork_variants():
+    """S165–172 try the extra fork probe with two capture filters."""
+    base, scaled = scale_variants()
+    parent = primary(FORKS.start, base)
+    deeper = parent.copy()
+    deeper[O["qdepth"]] = 5
+    narrow = parent.copy()
+    narrow[SIZE + 2] = 8
+    out = []
+    for name, profile in (
+        ("S156", parent),
+        ("S156 qdepth=5", deeper),
+        ("S156 tail=8", narrow),
+        ("S157", scaled[157][1]),
+    ):
+        for count in (1, 2):
+            v = profile.copy()
+            v[SIZE + 3 : SIZE + 5] = [count, 13]
+            out.append((f"{name} mate_probe=13 qcount={count}", v))
+    return base, dict(zip(FORKS, out, strict=True))

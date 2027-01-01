@@ -10,7 +10,7 @@ from tune.recipes import (
     PARENT,
     PROBES,
     S46,
-    SCALE,
+    S156_SLOTS,
     probe_variants,
     variants,
 )
@@ -255,7 +255,7 @@ class FixedOpponent(unittest.TestCase):
         with Path("bench/dev595.csv").open(newline="") as f:
             rows = list(csv.DictReader(f))
         self.assertEqual(len(rows), len(recipes))
-        self.assertEqual(sum(int(row["plies"]) for row in rows), 3852685)
+        self.assertEqual(sum(int(row["plies"]) for row in rows), 4040732)
         self.assertEqual(
             {row["id"] for row in rows[PROBES.start :] if int(row["passed"])},
             {
@@ -273,6 +273,8 @@ class FixedOpponent(unittest.TestCase):
                 "S156",
                 "S157",
                 "S163",
+                "S165",
+                "S168",
             },
         )
         for i, row in enumerate(rows):
@@ -281,7 +283,7 @@ class FixedOpponent(unittest.TestCase):
             self.assertEqual(row["setting"], recipes[i][0])
             opponent = (
                 "S156"
-                if i in SCALE
+                if i in S156_SLOTS
                 else "S70"
                 if i >= FOLLOWUPS.start
                 else "S46" if i >= NEXT else "R595"
