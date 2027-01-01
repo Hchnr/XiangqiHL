@@ -202,13 +202,10 @@ void generate(const Position &b, int from, Emit emit) {
 
 template <bool captures, class Emit>
 void generate_side(const Position &p, Side mover, Emit emit) {
-  // Preserve square order, skipping empty files within each rank.
-  for (int y = 0; y < 10; ++y)
-    for (unsigned row = p.ranks[y]; row; row &= row - 1) {
-      int i = sq(std::countr_zero(row), y);
-      if (color(p.piece[i]) == mover)
-        generate<captures>(p, i, emit);
-    }
+  p.each_occupied([&](int i) {
+    if (color(p.piece[i]) == mover)
+      generate<captures>(p, i, emit);
+  });
 }
 } // namespace
 

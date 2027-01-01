@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <bit>
 #include <bitset>
 #include <cstdint>
 #include <string>
@@ -38,6 +39,17 @@ struct Position {
   void occupy(int i) {
     ranks[i / 9] |= 1u << (i % 9);
     files[i % 9] |= 1u << (i / 9);
+  }
+  // Scan occupied squares in the same order as the board array. Five
+  // nine-bit ranks fit in a single word, including a completely full half.
+  template <class Visit> void each_occupied(Visit visit) const {
+    for (int r : {0, 5}) {
+      uint64_t bits = ranks[r];
+      for (int j = 1; j < 5; ++j)
+        bits |= uint64_t(ranks[r + j]) << (9 * j);
+      for (; bits; bits &= bits - 1)
+        visit(r * 9 + std::countr_zero(bits));
+    }
   }
   struct Ray {
     int8_t first, second, space;

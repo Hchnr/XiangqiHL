@@ -114,6 +114,9 @@ class FastPath(unittest.TestCase):
                 for _ in range(80):
                     caps, any_move, exists, pieces, attackers, signature = g.captures()
                     legal = g.legal()
+                    # Ordering ties in search depend on scanning a0 through i9.
+                    sources = [decode(m)[0] for m in legal]
+                    self.assertEqual(sources, sorted(sources))
                     board = State.parse(g.fen()).board
                     self.assertEqual(caps, [m for m in legal if board[decode(m)[1]]])
                     self.assertEqual([any_move, exists], [bool(legal)] * 2)

@@ -33,10 +33,22 @@ constexpr int value(char c) {
 // This is a move table. A collision can suggest an ordering hint only.
 // Scores, bounds, terminal flags and PV tails never cross paths.
 uint64_t key(const Position &p) {
+  // Fold runs of empty squares into the original multiplier. The gap
+  // after a piece includes the multiply for that piece's own square.
+  static constexpr auto powers = [] {
+    std::array<uint64_t, 91> a{};
+    a[0] = 1;
+    for (int i = 1; i <= 90; ++i)
+      a[i] = a[i - 1] * 1099511628211ULL;
+    return a;
+  }();
   uint64_t k = 1 + p.turn;
-  for (char c : p.piece)
-    k = (k ^ c) * 1099511628211ULL;
-  return k;
+  int prev = 0;
+  p.each_occupied([&](int i) {
+    k = k * powers[i - prev] ^ p.piece[i];
+    prev = i;
+  });
+  return k * powers[90 - prev];
 }
 void prepend(std::vector<Move> &pv, Move m, const std::vector<Move> &tail) {
   pv.clear();
