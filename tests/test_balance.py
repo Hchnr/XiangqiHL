@@ -43,7 +43,7 @@ class Balance(unittest.TestCase):
     def test_padding_bounds_and_reset(self):
         v = list(map(int, Path("models/dev595/soft.txt").read_text().split()))
         padded = v + [0] * 225
-        for bad in (padded[:-1], padded + [0], padded[:-1] + [2001]):
+        for bad in (padded[:-1], padded + [0] * 32, padded[:-1] + [2001]):
             with self.assertRaises(ValueError):
                 engine(bad)
         ref = engine(v)

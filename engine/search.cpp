@@ -572,7 +572,13 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     if (reduction)
       s = child_score(full - reduction, alpha + 1);
     if (!reduction || s > alpha) {
-      if (late && o[PVS] && d > 0 && alpha > -infinity && beta > alpha + 1) {
+      // Probe only unreduced root alternatives after two completed depths.
+      // Finish an improving move's re-search before adding it to working.
+      const bool root_probe = !ply && model.root_pvs && !reduction &&
+                              stats.depth >= 2 && opt.multi == 1 &&
+                              opt.ordering && std::abs(alpha) < 20000;
+      if (late && (o[PVS] || root_probe) && d > 0 && alpha > -infinity &&
+          beta > alpha + 1) {
         s = child_score(full, alpha + 1);
         if (s > alpha && s < beta)
           s = child_score(full, beta);
