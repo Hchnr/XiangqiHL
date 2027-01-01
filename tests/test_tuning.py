@@ -1,4 +1,4 @@
-"""Regression tests for the optional v6 and v7 search controls."""
+"""Regression tests for the optional v6–v8 search controls."""
 
 import unittest
 from pathlib import Path
@@ -204,6 +204,61 @@ class SearchTuning(unittest.TestCase):
         self.assertNotEqual(search(0), search(1))
         v[V4 + METHODS.index("penalty")] = 0
         self.assertEqual(search(0), search(1))
+
+    def test_v8_bounds_and_reset(self):
+        s70 = S46 + [3, 0]
+        for suffix in ([-1, 0], [4, 0], [0, -1], [0, 2], [0, 0, 0]):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                engine(s70 + suffix)
+        with self.assertRaises(ValueError):
+            engine(S46 + [9, 0, 0, 0])
+        for model in (s70, s70 + [0, 0], S46, BASE):
+            search = engine(s70 + [2, 1])
+            search.run(xq.Game(), depth=4)
+            search.configure(model)
+            ref = engine(s70 if len(model) > len(s70) else model)
+            self.assertEqual(search.run(xq.Game(), depth=4), ref.run(xq.Game(), depth=4))
+
+    def test_capture_reduction_scope(self):
+        s70 = S46 + [3, 0]
+
+        def search(mode, **opts):
+            return engine(s70 + [mode, 0]).run(xq.Game(), **opts)
+
+        for opts in (
+            dict(depth=2),
+            dict(depth=3, multi=3),
+            dict(depth=3, ordering=False),
+            dict(depth=2, prune=False, qsearch=False),
+        ):
+            for mode in (1, 2, 3):
+                self.assertEqual(search(0, **opts), search(mode, **opts))
+        interior = search(1, depth=3)
+        root = search(2, depth=3)
+        self.assertEqual(interior["lines"][0], search(0, depth=3)["lines"][0])
+        self.assertLess(root["nodes"], interior["nodes"])
+        self.assertEqual(root["lines"][0], interior["lines"][0])
+        self.assertFalse(any(exact for _, _, exact in root["lines"][1:]))
+
+    def test_quiet_count_and_terminal_history(self):
+        from hl.layout import METHODS, V4
+
+        v = S46 + [3, 0]
+
+        def search(count):
+            return engine(v + [0, count]).run(xq.Game(C), depth=2)
+
+        self.assertGreater(search(1)["nodes"], search(0)["nodes"])
+        v[V4 + METHODS.index("lmp")] = 0
+        v[-4] = 0  # QuietTail
+        self.assertEqual(search(1), search(0))
+        trial = engine(S46 + [3, 0, 2, 1])
+        for n, score in ((118, -29998), (119, 0)):
+            r = trial.run(xq.Game(at(C, n)), depth=1, force="b3b7")
+            self.assertEqual(r["lines"][0][0], score)
+        for n in (119, 120):
+            r = trial.run(xq.Game(at(xq.START, n)), depth=4, multi=128)
+            self.assertEqual(r["lines"][0][0], 0)
 
     def test_root_reduction_scope(self):
         def compare(**opts):

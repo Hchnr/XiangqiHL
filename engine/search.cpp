@@ -348,7 +348,9 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                      [&](Move a, Move b) { return merit(a) > merit(b); });
   }
   std::vector<Move> child;
-  int index = 0, captures_searched = 0;
+  int index = 0, captures_searched = 0, quiets_searched = 0;
+  const bool count_quiets = model.selectivity[QuietCount] && ply > 0 &&
+                            d > 0 && d <= 2 && !checked;
   const bool track_quiets = model.experiment[SearchedPenalty] && f[Penalty] &&
                             d > 0 && ply > 0 && opt.prune;
   int quiet_count = 0;
@@ -381,10 +383,12 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
             value(mover) >= value(victim))
           skip = reply_gain(g.position(), m.to, 2) >= value(victim);
       } else if (late && ply > 0 && !victim && !protected_move) {
+        // In count mode, captures and checking moves consume no quiet slots.
+        const int rank = count_quiets ? quiets_searched + 1 : index;
         skip =
             (f[Futility] && d <= 2 && estimate + 100 * d < alpha) ||
-            (f[LMP] && d <= 2 && index > 4 + 4 * d * d && beta == alpha + 1) ||
-            (t[QuietTail] && d == 1 && index > t[QuietTail]) ||
+            (f[LMP] && d <= 2 && rank > 4 + 4 * d * d && beta == alpha + 1) ||
+            (t[QuietTail] && d == 1 && rank > t[QuietTail]) ||
             (f[Drop] && d == 1 && index > 6 && value(mover) >= 400 &&
              reply_gain(g.position(), m.to, 1) >= 400);
       }
@@ -395,6 +399,8 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     }
     if (q && victim && m.to != prev)
       ++captures_searched;
+    if (count_quiets && !victim && !gives)
+      ++quiets_searched;
     bool extend = opt.prune && extensions > 0 && d > 0 &&
                   ((f[OneReply] && unique && ply > 0) ||
                    (f[CheckExtend] && gives && d <= 2) ||
@@ -425,6 +431,19 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
         reduction = std::max(1, reduction);
       if (f[ProtectPV] && (protected_move || history[us][m.from][m.to] > 900))
         reduction = 0;
+    }
+    // Probe unpromising captures at reduced depth. Checking moves and
+    // replies on the last destination always keep their full search.
+    const int mode = model.selectivity[CaptureReduction];
+    if (mode && late && victim && d >= 2 && !checked && !gives && !extend &&
+        !protected_move && m.to != prev && std::abs(alpha) < 20000 &&
+        opt.ordering && opt.multi == 1 &&
+        (ply || (mode == 2 && stats.depth && d >= 3))) {
+      const int threshold = mode == 3 && index > 3 ? 1 : 0;
+      // The recapture gain cannot exceed the value of the moving piece.
+      if (value(victim) - value(mover) < threshold &&
+          value(victim) - reply_gain(g.position(), m.to, 5) < threshold)
+        reduction = 1;
     }
     int s = 0;
     if (reduction)

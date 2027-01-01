@@ -328,7 +328,7 @@ void Model::set(const std::vector<int> &v) {
     return;
   }
   if (v.size() != v4size && v.size() != v5size && v.size() != v6size &&
-      v.size() != v7size)
+      v.size() != v7size && v.size() != v8size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -349,11 +349,17 @@ void Model::set(const std::vector<int> &v) {
         t[QuietTail] < 0 || t[QuietTail] > 64 || t[QCount] < 0 || t[QCount] > 1)
       throw std::invalid_argument("search tuning");
   }
-  if (v.size() == v7size) {
+  if (v.size() >= v7size) {
     auto e = v.begin() + v6size;
     if (e[MateProbe] < NoProbe || e[MateProbe] > SparseStalemate ||
         e[SearchedPenalty] < 0 || e[SearchedPenalty] > 1)
       throw std::invalid_argument("search experiment");
+  }
+  if (v.size() == v8size) {
+    auto s = v.begin() + v7size;
+    if (s[CaptureReduction] < 0 || s[CaptureReduction] > 3 ||
+        s[QuietCount] < 0 || s[QuietCount] > 1)
+      throw std::invalid_argument("search selectivity");
   }
   *this = Model{};
   enabled = true;
@@ -376,8 +382,10 @@ void Model::set(const std::vector<int> &v) {
                               [](int n) { return n != 0; });
     if (v.size() > v5size)
       std::copy_n(v.begin() + v5size, TuningSize, tuning.begin());
-    if (v.size() == v7size)
+    if (v.size() >= v7size)
       std::copy_n(v.begin() + v6size, ExperimentSize, experiment.begin());
+    if (v.size() == v8size)
+      std::copy_n(v.begin() + v7size, SelectivitySize, selectivity.begin());
   }
   std::copy_n(v.begin(), Options, opt.begin());
   std::copy_n(v.begin() + Options, features, weights.begin());
