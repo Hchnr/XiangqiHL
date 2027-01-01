@@ -254,16 +254,17 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   int stand = quiet ? static_eval(p) : 0;
   bool stop_quiet =
       quiet && (!q || stand >= beta || d <= -(tuned ? o[QDepth] : 4));
-  // Test the incoming window before stand pat raises alpha. Modes 5–12
+  // Test the incoming window before stand pat raises alpha. Modes 5–13
   // each extend the all-window probe without resetting the capture depth.
   const bool probe_entry =
       probe == AllWindows || probe >= AfterOnlyEvasion ||
       ((probe == WideOnly || probe == WideOrRazor) && beta > alpha + 1);
+  const bool extra_forks = probe == ExtraForkChecks;
   const bool probe_leaf =
       quiet && !stop_quiet &&
       ((d == 0 && probe_entry) ||
-       (d == -1 && (probe_after_evasion || probe == ExtraQply)));
-  const bool forks = probe_leaf && probe == ForkChecks;
+       (d == -1 && (probe_after_evasion || probe == ExtraQply || extra_forks)));
+  const bool forks = probe_leaf && (probe == ForkChecks || extra_forks);
   const bool probe_stalemate =
       probe_leaf && probe == SparseStalemate && p.pieces <= 5;
   // A shallow null-window cutoff needs a legal witness for adjudication
@@ -329,7 +330,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                         (probe == WideForcedMate && beta > alpha + 1);
     if (longer && forced_mate(g, moves, pv))
       best = win - ply - 3;
-    // At the entry only, keep a quiet check if the mover also attacks
+    // At a fork probe, keep a quiet check if the mover also attacks
     // a rook, cannon or horse. The ordinary search verifies each evasion.
     std::erase_if(moves, [&](Move m) {
       return !p.piece[m.to] && !(forks && attacks_major(p, m));
@@ -486,9 +487,13 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                             d > 0 && ply > 0 && opt.prune;
   int quiet_count = 0;
   const bool unique = moves.size() == 1;
-  const bool probe_reply = d == 0 && checked &&
-                           (probe == AfterAnyEvasion ||
-                            (probe == AfterOnlyEvasion && unique));
+  const bool probe_reply =
+      checked && ((d == 0 && (probe == AfterAnyEvasion ||
+                              (probe == AfterOnlyEvasion && unique))) ||
+                  (d == -1 && extra_forks));
+  // The evasion may not land on the attacked piece. Let the checking
+  // side switch targets once, subject to all other capture filters.
+  const bool after_check = extra_forks && d == -2 && probe_after_evasion;
   for (auto m : moves) {
     const auto before = stats.nodes;
     const char victim = g.position().piece[m.to];
@@ -511,7 +516,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                                      value(victim) - value('p') - 1);
         skip =
             (late && o[Delta] > 0 && best + value(victim) + o[Delta] < alpha) ||
-            (f[QRecap] && d <= -2 && m.to != prev && !gain) ||
+            (f[QRecap] && d <= -2 && m.to != prev && !gain && !after_check) ||
             (f[QLimit] && m.to != prev &&
              (t[QCount] ? captures_searched >= 2 : index > 2)) ||
             (f[QFutility] && stand + value(victim) + 85 < alpha);
@@ -544,9 +549,8 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                    (f[CheckExtend] && gives && d <= 2) ||
                    (f[ReTake] && victim && m.to == prev &&
                     value(victim) >= 400 && d == 1));
-    // The fork check reaches an in-check node at d=0. Its evasion
-    // consumes a ply, leaving d=-1 for a capture on a different square
-    // before QRecap restricts the search to recaptures.
+    // Quiet fork checks preserve the current depth. Each evasion still
+    // consumes a ply, so a check at -1 cannot trigger another fork probe.
     int full = d - 1 + int(extend || (forks && !victim));
     auto child_score = [&](int depth, int upper) {
       return -solve(g, depth, ply + 1, -upper, -alpha, child,

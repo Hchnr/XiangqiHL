@@ -67,7 +67,7 @@ class SearchTuning(unittest.TestCase):
                 )
 
     def test_experiment_shape_and_reset(self):
-        for extra in ([-1, 0], [13, 0], [0, -1], [0, 2], [0, 0, 0]):
+        for extra in ([-1, 0], [14, 0], [0, -1], [0, 2], [0, 0, 0]):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 engine(S46 + extra)
         for model in (BASE, S46, S46 + [0, 0]):
@@ -87,7 +87,7 @@ class SearchTuning(unittest.TestCase):
         baseline = engine(S46).run(game, **opts)
         self.assertGreater(baseline["lines"][0][0], 0)
         self.assertEqual(baseline, engine(S46 + [1, 0]).run(game, **opts))
-        for mode in range(2, 13):
+        for mode in range(2, 14):
             e = engine(S46 + [mode, 0])
             report = e.run(game, **opts)
             score, pv, exact = report["lines"][0]
@@ -137,6 +137,41 @@ class SearchTuning(unittest.TestCase):
         self.assertEqual(short["lines"], [(0, ["h4e4"], False)])
         for v in (old, new):
             v[0] = 0
+        self.assertEqual(engine(old).run(g, **opts), engine(new).run(g, **opts))
+
+    def test_extra_fork_after_evasion(self):
+        from hl.layout import SIZE
+
+        # HL400 train game 887. Moving the d2 horse uncovers a check
+        # by the c2 horse and attacks the red horse on f6.
+        fen = "3a1k3/9/9/5N3/9/9/5n3/2n1BA1p1/9/4KAB2 b - - 25 74"
+        g = xq.Game(fen)
+        old = list(map(int, Path("models/dev595/s156.txt").read_text().split()))
+        new = old.copy()
+        new[SIZE + 4] = 13
+        opts = dict(depth=1, force="f3d2")
+        pv = ["f3d2", "e0e1", "d2e4", "e1d1", "e4f6"]
+        self.assertEqual(engine(old).run(g, **opts)["lines"], [(511, pv[:2], True)])
+        report = engine(new).run(g, **opts)
+        self.assertEqual(report["lines"], [(897, pv, True)])
+        self.assertEqual((report["nodes"], report["qnodes"]), (11, 10))
+        ref = Referee(fen)
+        for move in pv[:3]:
+            ref.push(move)
+        self.assertTrue(ref.state.check)
+        self.assertEqual(set(ref.legal()), {"e1e0", "e1d1", "e1f1"})
+        for reply in ref.legal():
+            ref.push(reply)
+            self.assertIn("e4f6", ref.legal())
+            ref.pop()
+        short = engine(new).run(g, nodes=10, **opts)
+        self.assertEqual((short["nodes"], short["depth"]), (10, 0))
+        self.assertEqual(short["lines"], [(0, pv[:1], False)])
+        # The second evasion now reaches the quiet limit, so the capture
+        # can no longer justify playing the fork.
+        near = xq.Game(fen.replace("25 74", "116 74"))
+        self.assertEqual(engine(new).run(near, **opts)["lines"], [(511, pv[:2], True)])
+        old[0] = new[0] = 1
         self.assertEqual(engine(old).run(g, **opts), engine(new).run(g, **opts))
 
     def test_profitable_capture_on_another_square(self):
@@ -396,7 +431,7 @@ class SearchTuning(unittest.TestCase):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 engine(s70 + suffix)
         with self.assertRaises(ValueError):
-            engine(S46 + [13, 0, 0, 0])
+            engine(S46 + [14, 0, 0, 0])
         for model in (s70, s70 + [0, 0], S46, BASE):
             search = engine(s70 + [2, 1])
             search.run(xq.Game(), depth=4)
