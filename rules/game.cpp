@@ -104,6 +104,10 @@ uint64_t Game::verify_undo() const {
     if (Move::parse(m.uci()) != m)
       throw std::logic_error("UCI round trip");
     copy.advance(m);
+    const auto &child = copy.position();
+    const bool check = child.attacked(child.turn);
+    if (child.in_check != check || position().attacked_after(m, child.turn) != check)
+      throw std::logic_error("check mismatch " + m.uci());
     if (copy.pop() != m || copy != *this)
       throw std::logic_error("undo mismatch " + m.uci());
   }
