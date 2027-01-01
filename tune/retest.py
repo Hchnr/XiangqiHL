@@ -10,11 +10,10 @@ from pathlib import Path
 import xq_native as xq
 
 from bench.archive import digest, encoded
-from hl.layout import SIZE
 from learn.duel import aggregate, game, score
 from learn.model import identity
 from tools.confirm600 import model_bytes, pieces_of, resample, write_once
-from tune.recipes import NEXT, PARENT, PROBES, S70, parent_sha, read
+from tune.recipes import NEXT, PARENT, PROBES, S70, S156, parent_sha, read
 from tune.screen import (
     SERIES,
     jobs,
@@ -167,31 +166,42 @@ def run(root, slot, pool, *, block=None):
     run_block(root / f"retest{slot:02}", cfg, ops, v, opponent, pool)
 
 
-def baseline(root, pool):
-    """Post-selection check of S70 vs R595, outside the candidate ranking."""
-    pools, base, recipes = load_series(root, "probes")
-    v = read("models/dev595/s70.txt", S70, SIZE + 6)
-    if v != recipes[70][1] or identity(base) != PARENT:
+def baseline(root, pool, *, slot=70):
+    """Post-selection check against R595, outside the candidate ranking."""
+    if slot not in (70, 156):
+        raise ValueError("unknown baseline")
+    pools, base, recipes = load_series(root, slot_series(slot))
+    sha = S70 if slot == 70 else S156
+    v = read(f"models/dev595/s{slot}.txt", sha, len(recipes[slot][1]))
+    if v != recipes[slot][1] or identity(base) != PARENT:
         raise ValueError("wrong baseline models")
-    first = 768
+    # Reserve the last block only after the original selection is final.
+    first = len(pools["retest"]) - COUNT
     selection = root / "refinements.json"
-    if selection.exists():
-        blocks = json.loads(selection.read_bytes())["blocks"]
+    if selection.exists() or slot == 156:
+        selected = json.loads(selection.read_bytes())
+        blocks = selected["blocks"]
+        if slot == 156 and (
+            selected["pools"] != pool_sha(slot)
+            or selected["parent"] != parent_sha(slot)
+            or str(slot) not in blocks
+        ):
+            raise ValueError("inconsistent selection")
         if any(64 * b + COUNT > first for b in blocks.values()):
             raise ValueError("baseline overlaps a retest")
     cfg = dict(
-        slot=70,
-        label="S70 vs R595",
-        model=S70,
+        slot=slot,
+        label=f"S{slot} vs R595",
+        model=sha,
         parent=PARENT,
         nodes=NODES,
-        pools=pool_sha(70),
+        pools=pool_sha(slot),
         first=first,
         count=COUNT,
         native=digest(Path(xq.__file__)),
     )
     ops = pools["retest"][first : first + COUNT]
-    run_block(root / "baseline70", cfg, ops, v, base, pool)
+    run_block(root / f"baseline{slot}", cfg, ops, v, base, pool)
 
 
 def run_block(folder, cfg, ops, v, opponent, pool):
@@ -232,12 +242,14 @@ if __name__ == "__main__":
         raise RuntimeError("assertions required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("slot", choices=[*map(str, BLOCKS), *SERIES, "baseline"])
+    parser.add_argument(
+        "slot", choices=[*map(str, BLOCKS), *SERIES, "baseline", "baseline156"]
+    )
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        if args.slot == "baseline":
-            baseline(args.root, pool)
+        if args.slot in ("baseline", "baseline156"):
+            baseline(args.root, pool, slot=156 if args.slot == "baseline156" else 70)
         elif args.slot in SERIES:
             blocks = plan(args.root, pool, group=args.slot)
             print(args.slot, "validation blocks", blocks, flush=True)

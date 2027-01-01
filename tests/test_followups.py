@@ -15,9 +15,11 @@ from tune.recipes import (
     PARENT,
     S46,
     S70,
+    S156,
     followup_variants,
     probe_variants,
     read,
+    window_variants,
 )
 
 
@@ -41,6 +43,33 @@ class Followups(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "overlaps"):
                 retest.baseline(root, None)
             run.assert_called_once()
+
+    def test_window_direct_comparison(self):
+        base, candidates = window_variants()
+        ops = [{"family_id": str(i)} for i in range(768)]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            retest, "load_series", return_value=({"retest": ops}, base, candidates)
+        ), patch.object(retest, "run_block") as run:
+            root = Path(tmp)
+            path = root / "refinements.json"
+            valid = dict(pools=screen.pool_sha(156), parent=S70, blocks={156: 0})
+            for change, msg in (
+                (dict(pools=PROBE_SHA), "selection"),
+                (dict(parent=S46), "selection"),
+                (dict(blocks={155: 0}), "selection"),
+                (dict(blocks={156: 0, 155: 8}), "overlaps"),
+            ):
+                path.write_bytes(encoded(valid | change))
+                with self.assertRaisesRegex(ValueError, msg):
+                    retest.baseline(root, None, slot=156)
+            run.assert_not_called()
+            path.write_bytes(encoded(valid))
+            retest.baseline(root, None, slot=156)
+            folder, cfg, held, model, opponent, _ = run.call_args.args
+            self.assertEqual(folder, root / "baseline156")
+            self.assertEqual((cfg["first"], cfg["nodes"]), (512, 4000))
+            self.assertEqual((identity(model), identity(opponent)), (S156, PARENT))
+            self.assertEqual(held, ops[512:])
 
     def test_models_and_screen(self):
         base, recipes = followup_variants()
