@@ -6,8 +6,8 @@ from pathlib import Path
 import xq_native as xq
 from arena.referee import Referee
 from learn.model import engine
-from tests.test_rules import at
-from tests.vectors import A, B, C
+from tests.test_rules import CHECKS, LONG, at
+from tests.vectors import A, B, C, cases
 
 BASE = list(map(int, Path("models/hl600/selected.txt").read_text().split()))
 ROOT = [5, 3, 0, 0]
@@ -67,7 +67,7 @@ class SearchTuning(unittest.TestCase):
                 )
 
     def test_experiment_shape_and_reset(self):
-        for extra in ([-1, 0], [11, 0], [0, -1], [0, 2], [0, 0, 0]):
+        for extra in ([-1, 0], [12, 0], [0, -1], [0, 2], [0, 0, 0]):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 engine(S46 + extra)
         for model in (BASE, S46, S46 + [0, 0]):
@@ -87,7 +87,7 @@ class SearchTuning(unittest.TestCase):
         baseline = engine(S46).run(game, **opts)
         self.assertGreater(baseline["lines"][0][0], 0)
         self.assertEqual(baseline, engine(S46 + [1, 0]).run(game, **opts))
-        for mode in range(2, 11):
+        for mode in range(2, 12):
             e = engine(S46 + [mode, 0])
             report = e.run(game, **opts)
             score, pv, exact = report["lines"][0]
@@ -110,6 +110,59 @@ class SearchTuning(unittest.TestCase):
             self.assertEqual(
                 engine(S46).run(game, **no_q), engine(S46 + [mode, 0]).run(game, **no_q)
             )
+
+    def test_limit_horizon(self):
+        game = xq.Game("3k5/9/9/9/9/9/9/9/R8/5K3 b - - 118 1")
+        old = engine(S46 + [3, 0]).run(game, depth=1, multi=2)
+        self.assertTrue(all(s < -1000 for s, _, _ in old["lines"]))
+        for depth in (0, 4):
+            model = S46 + [11, 0]
+            model[0] = depth  # Even a static cutoff must respect forced results.
+            e = engine(model)
+            report = e.run(game, depth=1, multi=2)
+            self.assertEqual({pv[0] for _, pv, _ in report["lines"]}, set(game.legal()))
+            for score, pv, exact in report["lines"]:
+                self.assertEqual((score, len(pv), exact), (0, 2, True))
+                ref = Referee(game.fen())
+                for m in pv:
+                    ref.push(m)
+                self.assertEqual(ref.verdict()[1], "limit")
+            self.assertEqual(report["qnodes"], report["nodes"] - 1)
+            short = e.run(game, depth=1, force="d9e9", nodes=2)
+            self.assertEqual((short["depth"], short["nodes"]), (0, 2))
+            self.assertEqual(short["lines"], [(0, ["d9e9"], False)])
+
+    def test_limit_horizon_history_and_exemptions(self):
+        # In case 6 Black can force a third occurrence on the very last ply.
+        row = next(r for r in cases() if r["case"] == "6")
+        ms = row["moves"].split()
+        game = xq.Game(at(row["position"], 120 - len(ms)))
+        for m in ms[:-2]:
+            game.push(m)
+        e = engine(S46 + [11, 0])
+        opts = dict(depth=1, force=ms[-2])
+        self.assertEqual(e.run(game, **opts)["lines"], [(-29998, ms[-2:], True)])
+        fresh = xq.Game(game.fen())
+        self.assertEqual(e.run(fresh, **opts)["lines"][0][0], 0)
+        self.assertEqual(e.run(game, **opts)["lines"][0][0], -29998)
+
+        # An eleventh check need not advance the clock. A legal capture
+        # likewise means that the last quiet ply is not forced.
+        history = xq.Game(at(LONG, 99))
+        for m in CHECKS[:19]:
+            history.push(m)
+        capture = xq.Game("3k5/9/9/9/9/9/9/r8/R8/5K3 b - - 118 1")
+        for g, move in ((history, CHECKS[19]), (capture, "d9e9")):
+            opts = dict(depth=1, force=move)
+            old = engine(S46 + [3, 0]).run(g, **opts)
+            self.assertEqual(engine(S46 + [11, 0]).run(g, **opts), old)
+        # Same FEN, but without prior checks a stalemating reply wins on 120.
+        result = e.run(xq.Game(history.fen()), depth=1, force=CHECKS[19])
+        self.assertEqual(result["lines"][0][0], -29998)
+        ref = Referee(history.fen())
+        for m in result["lines"][0][1]:
+            ref.push(m)
+        self.assertEqual(ref.verdict()[1], "stalemate")
 
     def test_probe_after_evasion(self):
         forced = "9/4k4/R2RN4/9/9/C8/1r7/9/9/3K5 w - - 0 1"
@@ -277,7 +330,7 @@ class SearchTuning(unittest.TestCase):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 engine(s70 + suffix)
         with self.assertRaises(ValueError):
-            engine(S46 + [11, 0, 0, 0])
+            engine(S46 + [12, 0, 0, 0])
         for model in (s70, s70 + [0, 0], S46, BASE):
             search = engine(s70 + [2, 1])
             search.run(xq.Game(), depth=4)
