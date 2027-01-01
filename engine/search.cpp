@@ -157,8 +157,8 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   std::vector<Move> moves;
   if (stop_quiet)
     any = p.has_legal();
-  else if (quiet && !probe_leaf)
-    moves = p.tactical(any);
+  else if (quiet)
+    moves = probe_leaf ? p.captures_and_checks(any) : p.tactical(any);
   else {
     moves = g.legal();
     any = !moves.empty();
@@ -180,7 +180,10 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     return static_eval(p);
   auto quiet_mate = [&] {
     for (auto m : moves) {
-      if (p.piece[m.to] || !p.attacked_after(m, other(p.turn)))
+      // At a normal leaf the generator has already filtered quiet non-checks.
+      // A Razor probe uses the entire legal list instead.
+      if (p.piece[m.to] ||
+          (!probe_leaf && !p.attacked_after(m, other(p.turn))))
         continue;
       // Checkmate takes precedence over repetition and the quiet clock.
       // Debit one terminal qnode only for a verified mate, before exposing
