@@ -1,4 +1,5 @@
 """Regression tests for the optional v6 search controls."""
+
 import unittest
 from pathlib import Path
 
@@ -6,7 +7,6 @@ import xq_native as xq
 from learn.model import engine
 from tests.test_rules import at
 from tests.vectors import A, B, C
-
 
 BASE = list(map(int, Path("models/hl600/selected.txt").read_text().split()))
 ROOT = [5, 3, 0, 0]
@@ -16,9 +16,17 @@ ALL = [5, 2, 10, 1]
 class SearchTuning(unittest.TestCase):
     def test_shape_and_bounds(self):
         for suffix in (
-            [5], [5, 2, 0], [5, 2, 0, 0, 0], [-1, 2, 0, 0], [65, 2, 0, 0],
-            [0, 3, 0, 0], [1, 1, 0, 0], [1, 9, 0, 0], [0, 0, -1, 0],
-            [0, 0, 65, 0], [0, 0, 0, 2],
+            [5],
+            [5, 2, 0],
+            [5, 2, 0, 0, 0],
+            [-1, 2, 0, 0],
+            [65, 2, 0, 0],
+            [0, 3, 0, 0],
+            [1, 1, 0, 0],
+            [1, 9, 0, 0],
+            [0, 0, -1, 0],
+            [0, 0, 65, 0],
+            [0, 0, 0, 2],
         ):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 engine(BASE + suffix)
@@ -32,7 +40,8 @@ class SearchTuning(unittest.TestCase):
             for fen in (xq.START, A, B, C):
                 opts = dict(nodes=4000, depth=64)
                 self.assertEqual(
-                    current.run(xq.Game(fen), **opts), reference.run(xq.Game(fen), **opts)
+                    current.run(xq.Game(fen), **opts),
+                    reference.run(xq.Game(fen), **opts),
                 )
 
     def test_root_reduction_scope(self):
@@ -40,8 +49,11 @@ class SearchTuning(unittest.TestCase):
             return [engine(v).run(xq.Game(), **opts) for v in (BASE, BASE + ROOT)]
 
         for opts in (
-            dict(depth=2), dict(depth=3, multi=3), dict(depth=3, iterative=False),
-            dict(depth=3, ordering=False), dict(depth=3, force="b2e2"),
+            dict(depth=2),
+            dict(depth=3, multi=3),
+            dict(depth=3, iterative=False),
+            dict(depth=3, ordering=False),
+            dict(depth=3, force="b2e2"),
         ):
             self.assertEqual(*compare(**opts))
         before, after = compare(depth=3)
