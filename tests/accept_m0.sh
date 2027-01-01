@@ -16,7 +16,7 @@ date -u
 hostname
 "$python" --version
 "$python" -c 'import pybind11,pyffish; print("pybind11",pybind11.__version__,"pyffish",pyffish.version())'
-cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$python"
+cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=ON -DPython_EXECUTABLE="$python"
 cmake --build "$build" --parallel 2
 export PYTHONPATH="$build"
 export PYTHONDONTWRITEBYTECODE=1
