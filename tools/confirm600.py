@@ -289,7 +289,7 @@ def start_engine(stack, role, cpu, mib, commands):
     return u
 
 
-def play(opening, pair, color, mode, cpus, players, commands):
+def play(opening, pair, color, mode, cpus, players, commands, *, connect=start_engine):
     """One game. `mode` is "timed" (10 s + 0.1 s) or a Pikafish node budget."""
     timed = mode == "timed"
     base, bonus = CLOCK if timed else (0, 0)
@@ -304,7 +304,7 @@ def play(opening, pair, color, mode, cpus, players, commands):
         g.push(m)
     with ExitStack() as stack:
         engines = [
-            start_engine(stack, p, c, 128 if timed or p == "pika" else 1, commands)
+            connect(stack, p, c, 128 if timed or p == "pika" else 1, commands)
             for p, c in zip(players, cpus)
         ]
         data["uci"] = [list(u.log) for u in engines]

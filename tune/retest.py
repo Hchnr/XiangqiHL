@@ -20,7 +20,7 @@ from tune.screen import jobs, verify_record
 
 # Exclusive 256-family blocks, counted from the end of screen. Choose each
 # block once before playing it. Never allocate the same families to a pilot.
-BLOCKS = {41: 96, 44: 92}
+BLOCKS = {41: 96, 44: 92, 46: 88, 48: 84}
 NODES = 4000
 COUNT = 256
 
