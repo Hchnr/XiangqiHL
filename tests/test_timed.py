@@ -12,6 +12,28 @@ from tune import timed
 
 
 class Timed(unittest.TestCase):
+    def test_ablation_is_order_only(self):
+        from hl.layout import PRIOR, V4, SOURCE, SIZE
+        from learn.model import O, engine
+
+        base, recipes = timed.variants()
+        v = recipes[46][1]
+        control = timed.control_model(v, base)
+        engine(control)
+        self.assertEqual(control, base + [5, 3, 10, 1])
+        changed = {i for i, (x, y) in enumerate(zip(v, control, strict=True)) if x != y}
+        self.assertTrue(changed)
+        permitted = {O["policy"], *range(PRIOR, V4), *range(SOURCE, SIZE)}
+        self.assertFalse(changed - permitted)
+        with self.assertRaisesRegex(ValueError, "ablation"):
+            timed.control_model(recipes[48][1], base)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "manifest.json").write_bytes(b"{}")
+            (root / "ablate-000.gz").write_bytes(b"old")
+            with self.assertRaisesRegex(ValueError, "control binding"):
+                timed.preflight(root)
+
     def test_archive_integrity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
