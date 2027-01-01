@@ -178,17 +178,23 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   // advance() may relocate history. Never retain a Position reference across
   // recursion.
   const auto &p = g.position();
-  const bool quiet = d <= 0 && !p.in_check;
+  const int probe = model.experiment[MateProbe];
+  bool any = false;
+  // With no capture or check exemption, every legal move at 119 ends
+  // the game. Search the replies just as for an evasion, even beyond
+  // QDepth. The child's normal verdict handles mate and repetition first.
+  const bool last_quiet = q && probe == LimitHorizon && p.clock == 119 &&
+                          !p.in_check && !p.exempt_reply && p.checks[p.turn] < 10 &&
+                          p.tactical(any).empty();
+  const bool quiet = d <= 0 && !p.in_check && !last_quiet;
   const bool tuned = model.enabled;
   const auto &o = model.opt;
   const auto &f = model.use;
   const auto &t = model.tuning;
   int stand = quiet ? static_eval(p) : 0;
-  bool any = false;
   bool stop_quiet =
       quiet && (!q || stand >= beta || d <= -(tuned ? o[QDepth] : 4));
-  const int probe = model.experiment[MateProbe];
-  // Test the incoming window before stand pat raises alpha. Modes 5–10
+  // Test the incoming window before stand pat raises alpha. Modes 5–11
   // each extend the all-window probe without resetting the capture depth.
   const bool probe_entry =
       probe == AllWindows || probe >= AfterOnlyEvasion ||
@@ -251,7 +257,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     // Preserve the capture order and indices used by the ordinary qsearch.
     std::erase_if(moves, [&](Move m) { return !p.piece[m.to]; });
   }
-  if (q && !p.in_check) {
+  if (q && quiet) {
     // A capture can still deliver a shorter mate.
     best = std::max(best, stand);
     // Extend checked nodes even beyond this horizon. Never stand pat in check.
@@ -275,7 +281,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   if (follow && ply < int(previous.size()))
     last = previous[ply];
   int us = p.turn;
-  const bool checked = p.in_check;
+  const bool checked = p.in_check || last_quiet;
   int prev = g.moves().empty() ? -1 : g.moves().back().to;
   const bool cut = opt.prune && ply > 0 && !checked && beta == alpha + 1 &&
                    std::abs(alpha) < 20000;

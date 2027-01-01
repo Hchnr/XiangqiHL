@@ -78,7 +78,8 @@ enum ProbeScope {
   ExtraQply,
   SparseStalemate,
   ForcedMate,
-  WideForcedMate
+  WideForcedMate,
+  LimitHorizon
 };
 constexpr int v7size = v6size + ExperimentSize;
 // Optional v8 suffix. Zero keeps the v7 search.
