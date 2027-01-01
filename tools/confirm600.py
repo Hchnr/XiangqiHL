@@ -135,8 +135,13 @@ def resample(values, keys, quantiles, reps=REPS, seed=SEED):
     rng = np.random.default_rng(seed)
     totals = np.zeros(reps)
     for key in sorted(groups):
-        block = groups[key]
-        totals += rng.choice(block, (reps, len(block))).sum(1)
+        block = np.asarray(groups[key])
+        # Preserve the row-major draw stream, keeping each temporary sample
+        # matrix below 1 MiB even for the 256-pair comparison.
+        rows = max(1, 65536 // len(block))
+        for start in range(0, reps, rows):
+            part = totals[start : start + rows]
+            part += rng.choice(block, (len(part), len(block))).sum(1)
     return [float(np.quantile(totals / len(values), q)) for q in quantiles]
 
 

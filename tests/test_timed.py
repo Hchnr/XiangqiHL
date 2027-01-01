@@ -34,6 +34,26 @@ class Timed(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "control binding"):
                 timed.preflight(root)
 
+    @unittest.skipUnless(find_spec("numpy"), "bootstrap requires NumPy")
+    def test_batched_resampling_matches_full_draws(self):
+        import numpy as np
+
+        reps = 1157
+        # Unsorted strata, odd block sizes, a singleton, and partial last batches.
+        keys = ["r"] * 95 + ["c"] * 153 + ["p"] * 7 + ["k"]
+        values = [(i % 9 - 4) / 4 for i in range(len(keys))]
+        quantiles = [0, 0.025, 0.05, 0.5, 0.975, 1]
+        for seed in (12, 41903001):
+            rng = np.random.default_rng(seed)
+            totals = np.zeros(reps)
+            for key in sorted(set(keys)):
+                block = [v for v, k in zip(values, keys) if k == key]
+                totals += rng.choice(block, (reps, len(block))).sum(1)
+            reference = [float(np.quantile(totals / len(values), q)) for q in quantiles]
+            self.assertEqual(
+                timed.resample(values, keys, quantiles, reps, seed), reference
+            )
+
     def test_archive_integrity(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
