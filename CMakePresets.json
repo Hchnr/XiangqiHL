@@ -19,6 +19,14 @@
       }
     },
     {
+      "name": "native",
+      "inherits": "engine",
+      "displayName": "Standalone engine for the current CPU (GCC or Clang)",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG -march=native"
+      }
+    },
+    {
       "name": "dev",
       "inherits": "release",
       "displayName": "Engine, Python bindings and regression tests",
@@ -29,6 +37,7 @@
   ],
   "buildPresets": [
     { "name": "engine", "configurePreset": "engine" },
+    { "name": "native", "configurePreset": "native" },
     { "name": "dev", "configurePreset": "dev" }
   ],
   "testPresets": [

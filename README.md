@@ -9,10 +9,13 @@ M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端�
 | 用途 | 目录 | 使用方式 |
 |---|---|---|
 | 独立引擎 | `build/engine/` | `cmake --preset engine && cmake --build --preset engine -j2` |
+| 当前 CPU 专用引擎 | `build/native/` | `cmake --preset native && cmake --build --preset native -j2` |
 | Python 扩展与回归测试 | `build/dev/` | 见[单独调试](#单独调试) |
 | 单独试验 | `build/<名称>/` | 配置时指定 `-B build/<名称>` |
 | 历史复验 | `build/6/` | 只放原始引擎和扩展，请勿用当前源码覆盖 |
 | 旧构建 | `build/archive/` | 保留历史二进制，移动后的 CMake 缓存含旧绝对路径 |
+
+`native` 使用 GCC 或 Clang 的 `-march=native`，适合在编译机器上进行对局。换到指令集不同的机器时请重编，或使用通用的 `engine` 预设。两种构建采用相同模型和搜索规则。
 
 使用其他生成器时，可以用 `cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF` 和 `cmake --build build/engine -j2`。
 

@@ -443,6 +443,16 @@ print(hashlib.sha256(encoded(reports)).hexdigest())
 PY
 ```
 
+### 本机指令集构建
+
+用 `cmake --preset native` 和 `cmake --build --preset native -j2` 生成 `build/native/b0`。在支持 `-march=native` 的 GCC 或 Clang 上使用，发布通用二进制仍用 `engine`。对照程序在同一个核心依次运行旧、新、新、旧四次，每次都使用开发池的全部 128 个 `speed` 开局，每局清表后搜索 32,000 节点。程序比较完整 UCI 输出，包含分数、主变、节点数、静态搜索节点数、置换提示数和最后选着。吞吐量按子进程 CPU 时间计算，包含进程启动、清表和协议处理。
+
+```bash
+taskset -c "$cpu" python3 -m tune.speed "$run/pools.json" build/engine/b0 build/native/b0 --model models/dev595/s70.txt
+```
+
+在本机用 GCC 13.3 测 S70，Release 两次分别为 317,341、317,768 节点/秒，本机指令集版为 336,258、336,614，平均提高 5.95%。换核复测提高 3.60%。完整 UCI 输出摘要均为 `1b2102d1dc569698dc31bb3140394927c778c5a691c6e05ebb1125adafd54fac`。单用反馈优化只提高 0.01%。同时使用本机指令集、反馈和链接时优化提高 5.87%，没有观察到相对本机指令集版的额外收益。上述百分比均是各自相对同次通用 Release 的变化，随硬件和编译器而异。
+
 ## S88–111 独立筛选
 
 本轮固定以 S70 为主对手，锚点仍用 R595。S88–90 分别测试三种吃子减深。S91–94 在安静着计数下分别保留 4、6、8、10 着，S95 把 6 着与第二种吃子减深合用。S96–100 依次装入上表五组估值，S101–102 将 `partners` 和 `combined` 的增量减半。S103–111 在 S70 的一步杀探测下重试排序强度、根着减深、静态深度、延伸和将军排序。具体向量见 [frontier_variants](../tune/recipes.py)。
