@@ -149,20 +149,22 @@ bash tests/accept_m0.sh
 
 ## 单独调试
 
+CTest 会禁止 Python 在源码目录写入字节码。手动运行 Python 模块时可加 `-B`，或在当前终端执行 `export PYTHONDONTWRITEBYTECODE=1`。
+
 ```bash
 py="$HOME/.cache/xiangqihl/m0/venv/bin/python"
 cmake --preset dev -DPython_EXECUTABLE="$py"
 cmake --build --preset dev -j2
 ctest --preset dev
-PYTHONPATH=build/dev "$py" -m tests.differential --positions 10000 --seed 1733
+PYTHONPATH=build/dev "$py" -B -m tests.differential --positions 10000 --seed 1733
 ```
 
 仅用 Python 标准库就能录制和回放。坐标从红方左下角 a0 到右上角 i9，马、象用 N、B，红先用 w。pyffish 的纵坐标为 1 至 10，只有外部测试适配层做转换。回放逐步比对状态摘要、最终 FEN 和裁决，不包含搜索或时钟。
 
 ```bash
 tmpdir=$(mktemp -d)
-python3 -m arena.replay "$tmpdir/mate.json" --fen '4k4/9/4N4/9/9/C8/1r7/9/9/3K5 w - - 0 1' --moves a4e4
-python3 -m arena.replay "$tmpdir/mate.json"
+python3 -B -m arena.replay "$tmpdir/mate.json" --fen '4k4/9/4N4/9/9/C8/1r7/9/9/3K5 w - - 0 1' --moves a4e4
+python3 -B -m arena.replay "$tmpdir/mate.json"
 ```
 
 ## M1 完整验收

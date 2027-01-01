@@ -89,7 +89,7 @@ v0.0.9 在 v0.0.8 的 1,883 个整数后追加 588 个排序权重。全零时�
 调用 `b6.mine.prepare` 生成 9,280 个开局族。种子从 137532001 开始，从第 8 个半回合起按规范化前缀去重，排除 M1 和 HL100–600 全部旧池。新开局池摘要为 `11077462a59c7b0c34950430da848a05e344e29bad73cddaaf2fa318311e1fdf`。用 Python 3.12 和开启 `-DXQ_PYTHON=ON` 构建的扩展即可从种子重建。下面的命令要求输出文件尚不存在。
 
 ```bash
-export PYTHONPATH="$PWD/build/dev"
+export PYTHONPATH="$PWD/build/dev" PYTHONDONTWRITEBYTECODE=1
 python3 -m tune.openings /tmp/search-pools.json --workers 4
 ```
 
@@ -110,7 +110,7 @@ python3 -m tune.openings /tmp/search-pools.json --workers 4
 ```bash
 cmake -S . -B build/dev -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python3)"
 cmake --build build/dev -j2
-export PYTHONPATH="$PWD/build/dev" OPENBLAS_NUM_THREADS=1
+export PYTHONPATH="$PWD/build/dev" PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1
 run=$(mktemp -d)
 python3 -m tune.openings "$run/pools.json" --workers 4
 python3 -m tune.screen "$run" 13 29 41 44 46 48 --workers 4
