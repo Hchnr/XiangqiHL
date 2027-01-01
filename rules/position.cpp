@@ -67,21 +67,32 @@ constexpr auto sensitive = [] {
   return result;
 }();
 
-// The nonmoving general starts safe. A check can come from a discovered
-// attack (origin on a ray or a horse leg), a new cannon screen, or a
-// piece landing on a checking square. Only a horse can check off the rays.
-constexpr auto checking_dest = [] {
-  std::array<std::array<bool, 90>, 90> result{};
+// In a batch of quiet checks we can narrow the candidates once per
+// position. Only a horse can check from off the general's rank and file.
+// Any piece can serve as a cannon screen or uncover a check.
+enum CheckMask { Uncover = 1, Line = 2, Knight = 4, Pawn = 8, Screen = 16 };
+constexpr auto check_squares = [] {
+  std::array<std::array<uint8_t, 90>, 90> out{};
   for (int k = 0; k < 90; ++k)
     for (int i = 0; i < 90; ++i) {
       int dx = file(i) - file(k), dy = rank(i) - rank(k);
-      result[k][i] = !dx || !dy || dx * dx + dy * dy == 5;
+      int d = dx * dx + dy * dy;
+      out[k][i] = (!dx || !dy ? Line : 0) | (d == 5 ? Knight : 0) |
+                  (d == 2 ? Uncover : 0) | (d == 1 ? Pawn : 0);
     }
-  return result;
+  return out;
+}();
+
+constexpr auto check_types = [] {
+  std::array<uint8_t, 128> out{};
+  out['R'] = out['r'] = out['C'] = out['c'] = out['K'] = out['k'] = Line;
+  out['N'] = out['n'] = Knight;
+  out['P'] = out['p'] = Pawn;
+  return out;
 }();
 
 bool can_check(int k, Move m) {
-  return sensitive[k][m.from] || checking_dest[k][m.to];
+  return sensitive[k][m.from] || (check_squares[k][m.to] & (Line | Knight));
 }
 
 bool exposes_general(const Position &p, Side mover, bool checked, Move m) {
@@ -353,16 +364,23 @@ std::vector<Move> Position::legal(Side mover) const {
 
 bool Position::has_legal() const {
   bool found = false;
-  for (int i = 0; i < 90; ++i) {
-    if (!piece[i] || color(piece[i]) != turn)
-      continue;
+  auto try_piece = [&](int i) {
     generate(*this, i, [&](Move m) {
       if (!found && !exposes_general(*this, turn, in_check, m))
         found = true;
     });
-    if (found)
-      return true;
-  }
+    return found;
+  };
+  // Only existence matters. A general move often answers a check directly.
+  if (in_check && try_piece(king[turn]))
+    return true;
+  for (int y = 0; y < 10; ++y)
+    for (unsigned row = ranks[y]; row; row &= row - 1) {
+      int i = sq(std::countr_zero(row), y);
+      if (color(piece[i]) == turn && !(in_check && i == king[turn]) &&
+          try_piece(i))
+        return true;
+    }
   return false;
 }
 
@@ -382,10 +400,26 @@ std::vector<Move> Position::tactical(bool &has_legal) const {
 std::vector<Move> Position::captures_and_checks(bool &has_legal) const {
   std::vector<Move> moves;
   moves.reserve(12);
+  const int k = king[other(turn)];
+  auto mask = check_squares[k];
+  rays(k, [&](int a, int b, int space, int step) {
+    // Only the first two blockers can uncover a line attack. With no
+    // second piece there is nothing to uncover on this ray.
+    if (a >= 0 && b >= 0)
+      mask[a] = mask[b] = Uncover;
+    if (a >= 0 && piece[a] == (turn == Red ? 'C' : 'c'))
+      for (int i = 1; i <= space; ++i)
+        mask[k + i * step] |= Screen;
+  });
   generate_side<false>(*this, turn, [&](Move m) {
-    // Reject quiet non-checks before testing for pins or storing them.
-    if ((piece[m.to] || attacked_after(m, other(turn))) &&
-        !exposes_general(*this, turn, in_check, m))
+    if (!piece[m.to]) {
+      int direct = check_types[static_cast<unsigned char>(piece[m.from])];
+      if (!(mask[m.from] & Uncover) && !(mask[m.to] & (direct | Screen)))
+        return;
+      if (!attacked_after(m, other(turn)))
+        return;
+    }
+    if (!exposes_general(*this, turn, in_check, m))
       moves.push_back(m);
   });
   has_legal = !moves.empty() || this->has_legal();

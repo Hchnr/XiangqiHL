@@ -3,10 +3,32 @@ import unittest
 import xq_native as xq
 from arena.referee import Referee, State, decode
 from tests.test_rules import CHECKS, LONG
-from tests.vectors import PERFT
+from tests.vectors import B, PERFT
 
 
 class FastPath(unittest.TestCase):
+    def test_discovered_checks_and_evasions(self):
+        double_screen = "4k4/9/4P4/4P4/9/4C4/9/9/9/3K5 w"
+        for fen, move in (
+            ("4k4/9/9/3P5/9/4C4/9/9/9/3K5 w", "d6e6"),  # supply a screen
+            (double_screen, "e7d7"),  # remove the first blocker
+            (double_screen, "e6d6"),  # remove the second
+            ("4k4/2NR5/9/9/9/9/9/9/9/3K5 w", "d8d4"),  # free a horse's leg
+            (B, "a4e4"),  # only a rook interposition saves the general
+        ):
+            with self.subTest(move=move):
+                g, ref = xq.Game(fen), Referee(fen)
+                # verify_undo compares the ordered forcing list to all legal
+                # moves filtered by the complete check after making each move.
+                self.assertEqual(g.verify_undo(), len(ref.legal()))
+                g.push(move)
+                ref.push(move)
+                self.assertTrue(ref.state.check and g.state()[3])
+                self.assertCountEqual(g.legal(), ref.legal())
+                self.assertTrue(g.captures()[2])
+                if fen == B:
+                    self.assertEqual(ref.legal(), ["b6e6"])
+
     def test_general_exposure(self):
         cases = [
             # Supplying a cannon screen, removing one of two screens.
