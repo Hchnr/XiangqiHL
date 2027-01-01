@@ -7,8 +7,10 @@ from learn.model import O, identity
 
 PARENT = "d32a5bdf726fb3a1c811e92e09b0f65bee5458113d0f0bda7e7bc6a3c6d28fa3"
 S46 = "2f6007f3db03bfdd4bde0cb9a98d429ca29d9c2eb0803ffcd902d5c4f686fa80"
+S70 = "1ec746a121d7c704d21fbaecfe4fe57506a2d24ec4f1199e7a70c4177abf17ae"
 NEXT = 53
 PROBES = range(68, 84)
+FOLLOWUPS = range(84, 88)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -23,9 +25,17 @@ def read(path, expected, size=SIZE):
     return v
 
 
+def parent_sha(slot):
+    if slot in FOLLOWUPS:
+        return S70
+    return PARENT if slot < NEXT else S46
+
+
 def primary(slot, base):
     if slot < NEXT:
         return base
+    if slot in FOLLOWUPS:
+        return read("models/dev595/s70.txt", S70, SIZE + 6)
     return read("models/dev595/s46.txt", S46, SIZE + 4)
 
 
@@ -226,3 +236,17 @@ def probe_variants():
         v[a:b] = [round(scale * x) for x in v[a:b]]
         out.append((f"S46 {name} x {scale}", v))
     return base, dict(zip(PROBES, out, strict=True))
+
+
+def followup_variants():
+    """S84–87 replace S70's two v7 options, preserving the S46 prefix."""
+    base = read("models/hl600/selected.txt", PARENT)
+    s46 = primary(PROBES.start, base)
+    if primary(FOLLOWUPS.start, base) != s46 + [3, 0]:
+        raise ValueError("unexpected S70 parent")
+    # After the only evasion, after any evasion, at d=-1, and stalemate
+    # detection with at most five pieces on the board, respectively.
+    return base, {
+        slot: (f"S46 mate={mate} searched_penalty=0", s46 + [mate, 0])
+        for slot, mate in zip(FOLLOWUPS, (5, 6, 7, 8), strict=True)
+    }

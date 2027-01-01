@@ -16,20 +16,50 @@ from bench.audit_hl import verify_pair
 from learn.duel import NODES, aggregate, pair
 from learn.model import engine, identity
 from learn.run import save
-from tune.openings import PROBE_SHA, SHA
-from tune.recipes import NEXT, PARENT, PROBES, S46, primary, probe_variants, variants
+from tune.openings import FOLLOWUP_SHA, PROBE_SHA, SHA
+from tune.recipes import (
+    FOLLOWUPS,
+    NEXT,
+    PARENT,
+    PROBES,
+    followup_variants,
+    parent_sha,
+    primary,
+    probe_variants,
+    variants,
+)
+
+ORIGINAL = range(PROBES.start)
+POOL_SHA = {ORIGINAL: SHA, PROBES: PROBE_SHA, FOLLOWUPS: FOLLOWUP_SHA}
+
+
+def series(probes=False, followups=False):
+    if probes and followups:
+        raise ValueError("mixed opening pools")
+    if followups:
+        return FOLLOWUPS
+    return PROBES if probes else ORIGINAL
+
+
+def slot_series(slot):
+    for slots in POOL_SHA:
+        if slot in slots:
+            return slots
+    raise ValueError("unknown candidate")
 
 
 def pool_sha(slot):
-    return PROBE_SHA if slot in PROBES else SHA
+    return POOL_SHA[slot_series(slot)]
 
 
-def load_series(root, probes):
-    expected = PROBE_SHA if probes else SHA
+def load_series(root, probes=False, *, followups=False):
+    expected = POOL_SHA[series(probes, followups)]
     raw = (root / "pools.json").read_bytes()
     if sha256(raw).hexdigest() != expected:
         raise ValueError("unexpected opening pool")
-    if probes:
+    if followups:
+        base, recipes = followup_variants()
+    elif probes:
         base, recipes = probe_variants()
     else:
         base, original = variants()
@@ -38,9 +68,7 @@ def load_series(root, probes):
 
 
 def jobs(pools, slot, candidate, base):
-    if slot < 0 or slot >= PROBES.stop:
-        raise ValueError("unknown candidate")
-    index = slot - PROBES.start if slot in PROBES else slot
+    index = slot_series(slot).index(slot)
     result = []
     for role, width in (("screen", 64), ("anchor", 16)):
         group = pools[role][index * width : (index + 1) * width]
@@ -73,8 +101,8 @@ def verify_record(data, slot, tasks):
         if data[k] != expected[k]:
             raise ValueError(f"mismatched {k} for experiment {slot}")
     if slot >= NEXT:
-        if data.get("parent") != S46 or data.get("anchor_model") != PARENT:
-            raise ValueError("wrong S46 or R595 binding")
+        if data.get("parent") != parent_sha(slot) or data.get("anchor_model") != PARENT:
+            raise ValueError("wrong primary or R595 binding")
         native = data.get("native", "")
         if (
             not isinstance(native, str)
@@ -82,7 +110,7 @@ def verify_record(data, slot, tasks):
             or any(c not in hexdigits for c in native)
             or not {"pools", "nodes", "passed"} <= data.keys()
         ):
-            raise ValueError("incomplete S46 screening header")
+            raise ValueError("incomplete screening header")
         for task, p in zip(tasks, data["pairs"], strict=True):
             validate_games(task[0], p, NODES, replay=False)
     for k, value in dict(
@@ -133,9 +161,13 @@ def replay_pair(entry):
 
 
 def run(root, pool, slots, audit, replay=False, resume=False):
-    pools, base, recipes = load_series(root, any(i in PROBES for i in slots))
-    if not set(slots) <= recipes.keys():
-        raise ValueError("unknown candidate or mixed opening pools")
+    groups = {slot_series(i) for i in slots}
+    if len(groups) != 1:
+        raise ValueError("expected one series, got empty or mixed opening pools")
+    group = groups.pop()
+    pools, base, recipes = load_series(
+        root, group == PROBES, followups=group == FOLLOWUPS
+    )
     for i in slots:
         label, v = recipes[i]
         engine(v)  # Reject unsupported formats before launching worker jobs.

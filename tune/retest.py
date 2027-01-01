@@ -13,12 +13,14 @@ from bench.archive import digest, encoded
 from learn.duel import aggregate, game, score
 from learn.model import identity
 from tools.confirm600 import model_bytes, pieces_of, resample, write_once
-from tune.recipes import NEXT, PARENT, PROBES, S46
+from tune.recipes import FOLLOWUPS, NEXT, PROBES, parent_sha
 from tune.screen import (
+    ORIGINAL,
     jobs,
     load_series,
     pool_sha,
     replay_pair,
+    series,
     validate_games,
     verify_record,
 )
@@ -28,30 +30,37 @@ from tune.screen import (
 BLOCKS = {41: 96, 44: 92, 46: 88, 48: 84}
 REFINEMENTS = range(NEXT, PROBES.start)
 RESERVED = (80, 76, 72, 68)
-# S68–83 use a dedicated retest split. Block units are still 64 families.
+# S68 and later use dedicated retest splits in units of 64 families.
 PROBE_BLOCKS = (0, 4, 8, 12)
+FOLLOWUP_BLOCKS = (0, 4)
+SLATES = {
+    ORIGINAL: (REFINEMENTS, RESERVED),
+    PROBES: (PROBES, PROBE_BLOCKS),
+    FOLLOWUPS: (FOLLOWUPS, FOLLOWUP_BLOCKS),
+}
 NODES = 4000
 COUNT = 256
 
 
-def allocate(scores, *, probes=False):
+def allocate(scores, *, probes=False, followups=False):
     """Only rank complete development slates, never partial results."""
-    if set(scores) != set(PROBES if probes else REFINEMENTS):
-        raise ValueError("incomplete S46 screening results")
+    slots, blocks = SLATES[series(probes, followups)]
+    if set(scores) != set(slots):
+        raise ValueError("incomplete screening results")
     qualified = sorted(
         (i for i, r in scores.items() if r["passed"]),
         key=lambda i: (-scores[i]["screen"]["score"], -scores[i]["anchor"]["score"], i),
     )
-    return dict(zip(qualified, PROBE_BLOCKS if probes else RESERVED))
+    return dict(zip(qualified, blocks))
 
 
-def plan(root, pool, *, probes=False):
-    slots = PROBES if probes else REFINEMENTS
-    pools, base, recipes = load_series(root, probes)
+def plan(root, pool, *, probes=False, followups=False):
+    slots, _ = SLATES[series(probes, followups)]
+    pools, base, recipes = load_series(root, probes, followups=followups)
     scores, inputs, plies = {}, {}, {}
     paths = {slot: root / f"pilot{slot:02}.gz" for slot in slots}
     if not all(path.is_file() for path in paths.values()):
-        raise ValueError("incomplete S46 screening results")
+        raise ValueError("incomplete screening results")
     for slot, path in paths.items():
         inputs[slot] = digest(path)
         pilot = json.loads(gzip.decompress(path.read_bytes()))
@@ -64,12 +73,12 @@ def plan(root, pool, *, probes=False):
         print(slot, "rechecked", plies[slot], "plies", flush=True)
     if any(digest(path) != inputs[slot] for slot, path in paths.items()):
         raise ValueError("pilot changed during selection")
-    blocks = allocate(scores, probes=probes)
+    blocks = allocate(scores, probes=probes, followups=followups)
     write_once(
         root / "refinements.json",
         dict(
             pools=pool_sha(slots.start),
-            parent=S46,
+            parent=parent_sha(slots.start),
             pilots=inputs,
             plies=plies,
             blocks=blocks,
@@ -83,7 +92,7 @@ def config(root, slot, label, v, *, block=None):
         slot=slot,
         label=label,
         model=identity(v),
-        parent=PARENT if slot < NEXT else S46,
+        parent=parent_sha(slot),
         nodes=NODES,
         pilot=digest(root / f"pilot{slot:02}.gz"),
         pools=pool_sha(slot),
@@ -127,7 +136,9 @@ def summarize(ops, games, path):
 
 
 def run(root, slot, pool, *, block=None):
-    pools, base, recipes = load_series(root, slot in PROBES)
+    pools, base, recipes = load_series(
+        root, slot in PROBES, followups=slot in FOLLOWUPS
+    )
     label, v = recipes[slot]
     source = root / f"pilot{slot:02}.gz"
     pilot = json.loads(gzip.decompress(source.read_bytes()))
@@ -148,7 +159,7 @@ def run(root, slot, pool, *, block=None):
     if identity(opponent) != cfg["parent"]:
         raise ValueError("wrong retest opponent")
     start = cfg["first"]
-    split = "retest" if slot in PROBES else "screen"
+    split = "screen" if slot in ORIGINAL else "retest"
     ops = pools[split][start : start + COUNT]
     if len(ops) != COUNT or len({x["family_id"] for x in ops}) != COUNT:
         raise ValueError("incomplete or repeated retest families")
@@ -190,13 +201,19 @@ if __name__ == "__main__":
         raise RuntimeError("assertions required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("slot", choices=[*map(str, BLOCKS), "refinements", "probes"])
+    groups = ("refinements", "probes", "followups")
+    parser.add_argument("slot", choices=[*map(str, BLOCKS), *groups])
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        if args.slot in ("refinements", "probes"):
-            blocks = plan(args.root, pool, probes=args.slot == "probes")
-            print("S46 validation blocks", blocks, flush=True)
+        if args.slot in groups:
+            blocks = plan(
+                args.root,
+                pool,
+                probes=args.slot == "probes",
+                followups=args.slot == "followups",
+            )
+            print(args.slot, "validation blocks", blocks, flush=True)
             for slot, block in blocks.items():
                 run(args.root, slot, pool, block=block)
         else:

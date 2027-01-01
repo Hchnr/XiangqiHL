@@ -86,8 +86,34 @@ PROBE_EXCLUDED = {
 }
 
 
-def rebuild(pool, *, probes=False):
-    if probes:
+# S84–87 additionally exclude both previous development pools.
+FOLLOWUP_START = 157532001
+FOLLOWUP_SIZES = dict(screen=256, anchor=64, retest=512, pre=256, confirm=256)
+FOLLOWUP_SHA = "ea29bef707f9ba0d66a74ef3bf5de3f1a6466495c88150356c24d4e007e90271"
+FOLLOWUP_EXCLUDED = {
+    157532006,
+    157532071,
+    157532266,
+    157532309,
+    157532675,
+    157532757,
+    157533014,
+    157533389,
+    157533545,
+}
+
+
+def rebuild(pool, *, probes=False, followups=False):
+    if probes and followups:
+        raise ValueError("mixed opening pools")
+    if followups:
+        start, sizes, excluded, expected = (
+            FOLLOWUP_START,
+            FOLLOWUP_SIZES,
+            FOLLOWUP_EXCLUDED,
+            FOLLOWUP_SHA,
+        )
+    elif probes:
         start, sizes, excluded, expected = (
             PROBE_START,
             PROBE_SIZES,
@@ -129,9 +155,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument(
+    groups = parser.add_mutually_exclusive_group()
+    groups.add_argument(
         "--probes", action="store_true", help="generate the separate S68–83 pool"
+    )
+    groups.add_argument(
+        "--followups", action="store_true", help="generate the separate S84–87 pool"
     )
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        save(args.output, rebuild(pool, probes=args.probes))
+        save(args.output, rebuild(pool, probes=args.probes, followups=args.followups))
