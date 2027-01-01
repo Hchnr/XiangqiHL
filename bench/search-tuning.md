@@ -125,3 +125,27 @@ python3 -m tune.timed "$run" "$PWD/build-dev/b0" --parent "$PWD/build6/b0" --wor
 python3 -m tune.material "$CACHE"
 python3 -m tune.screen "$run" 49 50 51 52 --workers 4
 ```
+
+### 固定搜索轨迹的加速检查
+
+用池里的 128 个 `speed` 开局，每局清空搜索器后运行 32,000 节点，比较完整搜索报告，计时字段单独统计。下列吞吐量采用单核进程 CPU 时间，按旧、新、新、旧顺序测量。主机有并发负载，速度属于本机观察值。
+
+| 改动 | 模型 | 旧版两次节点/秒 | 新版两次节点/秒 | 均值变化 |
+|---|---|---|---|---:|
+| 将帅安全快速检查、根着稳定插入 | R595 | 227,292 / 212,357 | 239,948 / 241,069 | +9.4% |
+| 马腿与占位扫描、原地稳定排序 | S46 | 233,141 / 233,044 | 256,801 / 256,700 | +10.1% |
+
+第二组以 `d6b5a77` 的引擎为对照。四次 S46 搜索报告完全一致，平均完成深度 6.195 层，摘要为 `62a1954354f36719726d771f9d707ba375e2d81da3e4feaea3d271dc302b9b3b`。这项加速未加入已经冻结的 S46 等时赛二进制。两组比较使用不同模型和基线，应分别解读。
+
+若要核对固定节点结果，对两个构建目录分别运行以下命令。已有的 `hl.throughput` 记录墙钟时间，下例仅对除用时外的搜索报告取摘要。
+
+```bash
+PYTHONPATH="$PWD/build-dev" python3 -m hl.throughput "$run" models/dev595/s46.txt "$run/speed.json"
+python3 - "$run/speed.json" <<'PY'
+import hashlib, json, sys
+from bench.archive import encoded
+with open(sys.argv[1]) as f:
+    reports = [report for _, report in json.load(f)]
+print(hashlib.sha256(encoded(reports)).hexdigest())
+PY
+```

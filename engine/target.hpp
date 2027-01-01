@@ -20,7 +20,7 @@ Move targeted_recapture(const Position &p, int to, Cost cost) {
     if (best.from >= 0 && (v > price || (v == price && a >= best.from)))
       return;
     Move m{a, to};
-    if (!p.after(m).attacked(p.turn)) {
+    if (!p.attacked_after(m, p.turn)) {
       price = v;
       best = m;
     }
