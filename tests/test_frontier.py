@@ -11,6 +11,7 @@ from learn.model import engine, identity
 from tune import retest, screen
 from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
 from tune.recipes import (
+    BALANCE,
     CONTEXT,
     FORCING,
     FRONTIER,
@@ -24,19 +25,42 @@ from tune.recipes import (
 
 class Frontier(unittest.TestCase):
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v9 is a no-op. Reject such duplicates.
+        # Padding older model formats to v10 is a no-op. Reject such duplicates.
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                key = identity(v + [0] * (SIZE + 8 + 588 - len(v)))
+                key = identity(v + [0] * (SIZE + 8 + 588 + 225 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), CONTEXT.stop)
+        self.assertEqual(len(seen), BALANCE.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_balance_candidates(self):
+        spec = screen.SERIES["balance"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(BALANCE))
+        self.assertEqual(retest.slate("balance"), (BALANCE, (0, 4)))
+        self.assertEqual(sum(spec.sizes.values()), 1664)
+        control = read("models/dev595/s70.txt", S70, SIZE + 6)
+        table = models[137][1][-225:]
+        half = [round(x / 2) for x in table]
+        for slot in range(137, 141):
+            v = models[slot][1]
+            self.assertEqual(v[:-225], control + [0] * 590)
+            self.assertEqual(screen.primary(slot, base), control)
+        self.assertEqual(models[138][1][-225:], half)
+        old = screen.context_variants()[1]
+        for slot in range(141, 145):
+            v, source = models[slot][1], old[slot - 8][1]
+            self.assertEqual(v[: len(source)], source)
+            self.assertFalse(any(v[len(source) : -225]))
+            self.assertEqual(v[-225:], half)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [136, 137], False)
 
     def test_context_candidates(self):
         spec = screen.SERIES["context"]

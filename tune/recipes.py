@@ -15,7 +15,8 @@ FRONTIER = range(88, 112)
 FORCING = range(112, 120)
 HORIZON = range(120, 121)
 CONTEXT = range(121, 137)
-S70_SLOTS = range(FOLLOWUPS.start, CONTEXT.stop)
+BALANCE = range(137, 145)
+S70_SLOTS = range(FOLLOWUPS.start, BALANCE.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -389,3 +390,31 @@ def context_variants():
         v[SIZE + 3] = 2
         out.append((f"{name} qcount=2", v))
     return base, dict(zip(CONTEXT, out, strict=True))
+
+
+def balance_variants():
+    """S137–144 vary force corrections alone or with earlier S70 changes."""
+    base, previous = context_variants()
+    parent = primary(BALANCE.start, base)
+    size = SIZE + 8 + 588
+    v = read(
+        "models/dev595/balance.txt",
+        "1143ce6c131e68f120f4fba743e20945a1ce15f2094ce704607c6f2e549c9e7e",
+        size + 225,
+    )
+    if v[:size] != parent + [0] * (size - len(parent)):
+        raise ValueError("balance fit must only change material matchups")
+
+    def add_table(source, scale):
+        return source + [0] * (size - len(source)) + [
+            round(scale * w) for w in v[size:]
+        ]
+
+    out = [
+        (f"S70 balance x {scale}", add_table(parent, scale))
+        for scale in (1, 0.5, 0.25, 0.75)
+    ]
+    for slot in (133, 134, 135, 136):
+        model = add_table(previous[slot][1], 0.5)
+        out.append((f"S{slot} balance x 0.5", model))
+    return base, dict(zip(BALANCE, out, strict=True))

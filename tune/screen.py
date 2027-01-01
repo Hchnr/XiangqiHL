@@ -18,6 +18,8 @@ from learn.duel import NODES, aggregate, pair
 from learn.model import engine, identity
 from learn.run import save
 from tune.openings import (
+    BALANCE_SHA,
+    BALANCE_SIZES,
     CONTEXT_SHA,
     CONTEXT_SIZES,
     FOLLOWUP_SHA,
@@ -34,6 +36,7 @@ from tune.openings import (
     SIZES,
 )
 from tune.recipes import (
+    BALANCE,
     CONTEXT,
     FOLLOWUPS,
     FORCING,
@@ -42,6 +45,7 @@ from tune.recipes import (
     NEXT,
     PARENT,
     PROBES,
+    balance_variants,
     context_variants,
     followup_variants,
     forcing_variants,
@@ -70,6 +74,7 @@ SERIES = {
     "forcing": Series(FORCING, FORCING_SHA, FORCING_SIZES, forcing_variants),
     "horizon": Series(HORIZON, HORIZON_SHA, HORIZON_SIZES, horizon_variants),
     "context": Series(CONTEXT, CONTEXT_SHA, CONTEXT_SIZES, context_variants),
+    "balance": Series(BALANCE, BALANCE_SHA, BALANCE_SIZES, balance_variants),
 }
 
 
