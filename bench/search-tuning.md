@@ -746,3 +746,18 @@ python3 -m tune.results
 | 确认 | 210/105/197 | 51.27% | 56.25% | 46.29% | 48.34% | 47.75%–54.79% |
 
 预选和确认的点估计均超过 50%。确认赛单侧 95% 下界为 48.34%，未达到晋级条件。两阶段执红得分都高于执黑，两色已经等权计入每对得分。继续推荐 S70。
+
+## 同一份 S70 权重的构建对照
+
+用 `0047b5d` 的通用 Release 做对照，另一端用 `93c610e` 的 `native` 预设，包含后续的交换阈值、浅层着法生成、估值目标复用和本机指令集优化。两边加载同一份 S70，使用相同 UCI 选项。S70 不启用 v0.0.9 的攻防排序或 v0.0.10 的组合估值。先按上文的 `tune.speed` 对比全部 128 个开局，各清表后搜 32,000 节点。基线为 292,105、292,879 节点/秒，新版为 335,301、336,728，均值提高 14.88%，完整 UCI 输出逐字节相同。
+
+从种子 227532001 起，排除包括 S137–144 在内的全部历史开局池。新池 576 族的 SHA-256 为 `7f09895d34a28e0b17cfd9fb90382df0f7e7fe89a05dc9b73eb0cbd3691bfdc2`。沿用 FastReply 的等时对照规则，初筛 64 族、预选与确认各 256 族，全部换色。每方 10 秒、每着加 0.1 秒。初筛至少 54.6875% 才进行预选，预选超过 50% 才进行独立确认。确认赛要求单侧 95% 下界超过 50%，所有场次无故障。
+
+```bash
+# baseline 指向在 0047b5d 上用 engine 预设构建并保留的可执行文件
+builds=$(mktemp -d)
+cmake --preset native
+cmake --build --preset native -j2
+python3 -m tune.openings "$builds/pools.json" --builds --workers 4
+python3 -m tune.reply "$builds" "$PWD/build/native/b0" --baseline "$baseline" --workers 8 --through confirm
+```
