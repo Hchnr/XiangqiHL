@@ -2,7 +2,7 @@
 
 当前推荐试用 [S70](../models/dev595/s70.txt)，第六批正式模型仍是 `models/hl600/selected.txt`。这里记录第六批之后的开发实验。00–52 号从 R595 出发，53–83 号以 S46 为开发父版，84–156 号以 S70 为对手检验终局探测、预算分配、排序与估值。全部试验都不向 R601 起的正式轮次记局。
 
-共计 40,864 局，包括 25,120 局初筛及锚点、8,192 局定节点复测与直接对照、6,016 局等时赛及消融、1,536 局外部校准。重搜、回放和协议联调不重复计局。九组初筛开局均未进入后续评测。
+共计 41,376 局，包括 25,120 局初筛及锚点、8,704 局定节点复测与直接对照、6,016 局等时赛及消融、1,536 局外部校准。重搜、回放和协议联调不重复计局。九组初筛开局均未进入后续评测。
 
 ## 可选搜索参数
 
@@ -825,4 +825,12 @@ python3 -m tune.openings "$window/pools.json" --window --workers 4
 python3 -m tune.screen "$window" {145..156} --workers 8
 python3 -m tune.screen "$window" 156 --audit --workers 8
 python3 -m tune.retest "$window" window --workers 8
+```
+
+### S156 每着 4,000 节点复测
+
+S156 在独立的 256 个开局上与 S70 换色，512 局共走 74,466 手。战绩 255 胜、70 和、187 负，得分 56.64%，执红 58.20%，执黑 55.08%。按开局整对重采样，单侧 95% 下界为 53.52%，双侧 95% 区间为 52.83%–60.35%。[逐对得分](dev595-pairs.csv)可用 `python3 -m tune.results` 复算。按既定流程进入等时预选和独立确认，双方使用同一份可执行文件。
+
+```bash
+python3 -m tune.challenge "$window" "$PWD/build/dev/b0" --window --workers 8 --through confirm
 ```
