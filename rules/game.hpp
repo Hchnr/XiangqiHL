@@ -92,6 +92,10 @@ struct Position {
   Position after(Move) const; // caller supplies a legal move
   std::bitset<91> chased(Side mover) const;
   bool operator==(const Position &) const = default;
+
+private:
+  friend class Game;
+  void apply(Move) noexcept;
 };
 
 struct Verdict {

@@ -472,26 +472,33 @@ std::vector<Move> Position::captures_and_checks(bool &has_legal) const {
 
 Position Position::after(Move m) const {
   Position b = *this;
-  b.placement ^= token(m.from, piece[m.from]) ^ token(m.to, piece[m.from]);
-  if (piece[m.to]) {
-    b.placement ^= token(m.to, piece[m.to]);
-    --b.pieces;
-    b.attackers -= force_piece(piece[m.to]);
-  }
-  relocate(b, m);
-  b.turn = other(turn);
-  b.fullmove += (turn == Black);
-  b.in_check = can_check(b.king[b.turn], m) && b.attacked(b.turn);
-  if (piece[m.to]) {
-    b.clock = 0;
-    b.checks = {};
-    b.exempt_reply = false;
-  } else {
-    b.exempt_reply = b.in_check && ++b.checks[turn] > 10;
-    if (!exempt_reply && !b.exempt_reply)
-      ++b.clock;
-  }
+  b.apply(m);
   return b;
+}
+
+void Position::apply(Move m) noexcept {
+  const Side mover = turn;
+  const char victim = piece[m.to];
+  placement ^= token(m.from, piece[m.from]) ^ token(m.to, piece[m.from]);
+  if (victim) {
+    placement ^= token(m.to, victim);
+    --pieces;
+    attackers -= force_piece(victim);
+  }
+  relocate(*this, m);
+  turn = other(mover);
+  fullmove += (mover == Black);
+  in_check = can_check(king[turn], m) && attacked(turn);
+  if (victim) {
+    clock = 0;
+    checks = {};
+    exempt_reply = false;
+  } else {
+    const bool was_exempt = exempt_reply;
+    exempt_reply = in_check && ++checks[mover] > 10;
+    if (!was_exempt && !exempt_reply)
+      ++clock;
+  }
 }
 
 std::bitset<91> Position::chased(Side mover) const {
