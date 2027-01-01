@@ -104,6 +104,7 @@ B0 实现同步、有界的 UCI 命令子集。支持 `position startpos moves �
 | Ordering | true | 上轮主变和吃子排序 |
 | Table | true | 允许使用置换表走法 |
 | QSearch | true | 静态搜索，受将时遍历应将 |
+| FastReply | false | 整盘时钟下，只有一个合法应手时完成第一轮即返回 |
 | Hash | 1 | 提示表容量，MiB |
 | MultiPV | 1 | 精确搜索前 K 个候选 |
 
