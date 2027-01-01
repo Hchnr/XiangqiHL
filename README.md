@@ -2,15 +2,27 @@
 
 M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端、确定性棋谱回放和验收套件。M1 提供独立运行的 B0 基线和分档评测工具。当前优先提升整盘棋力。棋规、历史约束和与外库的差异见 [rules/README.md](rules/README.md)。
 
-本地构建统一放在 `build/` 下。纯 C++ 引擎用 `build/engine/`，带 Python 扩展的开发和验收用 `build/dev/`。试验另用 `build/<名称>/`。复验历史对局时，`build/6/` 只放原始引擎和扩展，请勿用当前源码覆盖。旧构建可归档到 `build/archive/`。CMake 缓存记录绝对路径，迁移时保留历史二进制，日常构建请在新目录重新配置。
+## 本地构建
+
+所有构建产物放在 `build/` 下。Linux 上可以直接用 [CMake 预设](CMakePresets.json)，需要 CMake 3.20 或更高版本、Make 和 C++20 编译器。
+
+| 用途 | 目录 | 使用方式 |
+|---|---|---|
+| 独立引擎 | `build/engine/` | `cmake --preset engine && cmake --build --preset engine -j2` |
+| Python 扩展与回归测试 | `build/dev/` | 见[单独调试](#单独调试) |
+| 单独试验 | `build/<名称>/` | 配置时指定 `-B build/<名称>` |
+| 历史复验 | `build/6/` | 只放原始引擎和扩展，请勿用当前源码覆盖 |
+| 旧构建 | `build/archive/` | 保留历史二进制，移动后的 CMake 缓存含旧绝对路径 |
+
+使用其他生成器时，可以用 `cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF` 和 `cmake --build build/engine -j2`。
 
 ## 运行 S70（推荐试用）
 
-[S70](models/dev595/s70.txt) 沿用 [S46](models/dev595/s46.txt) 从自弈学到的走法排序、根着减深和静态搜索调整，并在进入静态搜索时检查不吃子的一步将死。运行时只需引擎和一个整数模型文件。编译需要 C++20 编译器和 CMake 3.20 或更高版本。
+[S70](models/dev595/s70.txt) 沿用 [S46](models/dev595/s46.txt) 从自弈学到的走法排序、根着减深和静态搜索调整，并在进入静态搜索时检查不吃子的一步将死。运行时只需引擎和一个整数模型文件。下列模型共用同一个可执行文件，切换模型无需重新编译。
 
 ```bash
-cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build/engine -j2
+cmake --preset engine
+cmake --build --preset engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/dev595/s70.txt
 ```
 
@@ -32,8 +44,6 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 第六批以 R397 为父版，完成第 501–600 轮实验。最终暂留 R595。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
 
 ```bash
-cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build/engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl600/selected.txt
 ```
 
@@ -44,8 +54,6 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 第四批以 R294 为父版，完成第 301–400 轮实验。最终暂留 R397。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
 
 ```bash
-cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build/engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl400/selected.txt
 ```
 
@@ -56,8 +64,6 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 第三批以 R196 为父版，完成第 201–300 轮实验。最终暂留 R294。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
 
 ```bash
-cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build/engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl300/selected.txt
 ```
 
@@ -68,8 +74,6 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 第二批以 R096 为父版，完成第 101–200 轮实验，40 轮搜索、60 轮学习。最终暂留 R196。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。下列命令运行与等时赛相同的配置。
 
 ```bash
-cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build/engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl200/selected.txt
 ```
 
@@ -80,8 +84,6 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 HL100 完成了 100 个不同参数版本的开发对战，最后保留第 96 轮。每个候选从当时的父版出发，尝试一个搜索或学习方向。冻结程序使用整数位置表、子力、将区、活动性、保护、攻击与历史排序。训练只使用 M1 自弈和本引擎的深搜信号。模型很小，运行时无需 Python 或外部引擎。
 
 ```bash
-cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build/engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl100/selected.txt
 ```
 
@@ -89,11 +91,9 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 
 ## 运行 B0
 
-需要 C++20 编译器和 CMake 3.20 或更高版本。仅引擎模式无需 Python、权重或网络。
+按[本地构建](#本地构建)编译独立引擎。仅引擎模式无需 Python、权重或网络。
 
 ```bash
-cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build/engine -j2
 printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0
 ```
 
@@ -150,9 +150,9 @@ bash tests/accept_m0.sh
 
 ```bash
 py="$HOME/.cache/xiangqihl/m0/venv/bin/python"
-cmake -S . -B build/dev -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$py"
-cmake --build build/dev -j2
-ctest --test-dir build/dev -V
+cmake --preset dev -DPython_EXECUTABLE="$py"
+cmake --build --preset dev -j2
+ctest --preset dev
 PYTHONPATH=build/dev "$py" -m tests.differential --positions 10000 --seed 1733
 ```
 

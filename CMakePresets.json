@@ -1,0 +1,41 @@
+{
+  "version": 2,
+  "configurePresets": [
+    {
+      "name": "release",
+      "hidden": true,
+      "generator": "Unix Makefiles",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "engine",
+      "inherits": "release",
+      "displayName": "Standalone C++ engine",
+      "cacheVariables": {
+        "XQ_PYTHON": "OFF"
+      }
+    },
+    {
+      "name": "dev",
+      "inherits": "release",
+      "displayName": "Engine, Python bindings and regression tests",
+      "cacheVariables": {
+        "XQ_PYTHON": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "engine", "configurePreset": "engine" },
+    { "name": "dev", "configurePreset": "dev" }
+  ],
+  "testPresets": [
+    {
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}
