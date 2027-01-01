@@ -505,3 +505,15 @@ python3 -m tune.screen "$forcing" {112..119} --workers 4 --audit
 UCI 选项 `FastReply` 默认为 `false`。用 `setoption name FastReply value true` 开启后，仅在自动分配整盘时钟、单主变、根局面确实只有一着合法时，完成第一轮搜索就返回。引擎仍会检查完整历史和终局，输出搜索分数与主变。指定节点数、深度、每着时间或多主变时保持原搜索。
 
 例如 [B 局面](../tests/vectors.py) 红走 `a4e4` 后黑只能走 `b6e6`。S70 开启该选项时在深度 1 用 2 个节点返回。节省的时间留在棋钟上，后续走法依照剩余时间重新分配。减少搜索也会减少给后续局面预先积累的排序信息。
+
+### FastReply 等时对照
+
+双方加载同一程序和 S70，均为单线程、128 MiB、每方 10 秒加每着 0.1 秒。分别显式设置 `FastReply=true` 与 `false`，在归档中核对每局两方的 UCI 握手记录。定节点搜索不触发这项优化，因此用等时赛直接筛选。
+
+从种子 187532001 开始，排除 M1、HL100–600 和之前五组开发池，冻结 576 个独立开局族。开局池 SHA-256 为 `d99644e9274264982136d16c4c8b58d0059d263bd69960e5ac56a03820b81ce1`。初筛 64 族换色 128 局，沿用主筛 54.6875% 的门槛。达到门槛才继续独立预选 256 族，得分超过 50% 再用另 256 族确认。晋级要求确认单侧 95% 下界超过 50%，全程零故障。
+
+```bash
+reply=$(mktemp -d)
+python3 -m tune.openings "$reply/pools.json" --reply --workers 4
+python3 -m tune.reply "$reply" "$PWD/build/dev/b0" --workers 4 --through confirm
+```
