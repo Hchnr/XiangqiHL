@@ -29,6 +29,35 @@ class FastPath(unittest.TestCase):
                 if fen == B:
                     self.assertEqual(ref.legal(), ["b6e6"])
 
+    def test_evasion_filters(self):
+        for fen, allowed, forbidden in (
+            # Block a horse's leg, take the horse, or escape double check.
+            ("3k5/9/9/9/9/9/9/3n5/R8/4K4 w", "a1d1", "a1e1"),
+            ("3k5/9/9/9/9/9/9/R2n5/9/4K4 w", "a2d2", "a2c2"),
+            ("3k5/9/9/9/4r4/9/9/3n5/R8/4K4 w", "e0f0", "a1d1"),
+            ("3k5/9/9/9/9/9/9/3n1n3/R8/4K4 w", "e0f0", "a1f1"),
+            # Block both rook and cannon. Capturing the rook leaves a screen.
+            ("3k5/9/9/4c4/9/9/R3r4/R8/9/4K4 w", "a2e2", "a3e3"),
+            # Withdraw a screen, add another, or merely replace it.
+            ("3k5/9/9/4c4/9/9/4R4/9/9/4K4 w", "e3a3", "e3e4"),
+            ("3k5/9/9/4c4/9/9/R3p4/R8/9/4K4 w", "a2e2", "a3e3"),
+            ("3k5/9/9/9/9/9/9/9/9/c1R1K4 w", "c0c1", "c0d0"),
+            # A pinned cannon, a pinned horse leg and a general capture.
+            ("4k4/9/9/9/9/9/4C4/9/9/4K4 w", "e3e4", "e3a3"),
+            ("3k5/9/9/9/9/9/9/3n5/3R5/4K4 w", "d1d2", "d1a1"),
+            ("3k5/9/9/9/9/9/9/9/4r4/4K4 w", "e0e1", "e0d0"),
+            ("3k5/9/9/9/9/9/9/9/9/R2pK4 w", "a0d0", "e0d0"),
+        ):
+            with self.subTest(fen=fen):
+                legal = Referee(fen).legal()
+                self.assertIn(allowed, legal)
+                self.assertNotIn(forbidden, legal)
+                self.assertCountEqual(xq.Game(fen).legal(), legal)
+                # Swap sides to exercise the opposite palace and pawn direction.
+                board = "/".join(fen.split()[0].swapcase().split("/")[::-1])
+                other = board + " b"
+                self.assertCountEqual(xq.Game(other).legal(), Referee(other).legal())
+
     def test_general_exposure(self):
         cases = [
             # Supplying a cannon screen, removing one of two screens.

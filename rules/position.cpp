@@ -91,17 +91,55 @@ constexpr auto check_types = [] {
   return out;
 }();
 
+// Keep the possible discoveries and cannon screens around one general.
+// Also mark its own square: a moving general must always be checked.
+auto check_mask(const Position &p, Side victim) {
+  const int k = p.king[victim];
+  auto mask = check_squares[k];
+  mask[k] = Uncover;
+  p.rays(k, [&](int a, int b, int space, int step) {
+    // Only the first two blockers can uncover a line attack. With no
+    // second piece there is nothing to uncover on this ray.
+    if (a >= 0 && b >= 0)
+      mask[a] = mask[b] = Uncover;
+    if (a >= 0 && p.piece[a] == (victim == Black ? 'C' : 'c'))
+      for (int i = 1; i <= space; ++i)
+        mask[k + i * step] |= Screen;
+  });
+  return mask;
+}
+
+// Return one checking piece on this ray. In double check every legal
+// reply must still neutralize this attacker.
+int ray_checker(const Position &p, Side victim, int a, int b, int space,
+                int step) {
+  if (a < 0)
+    return -1;
+  const char offset = victim == Red ? 32 : 0;
+  const bool vertical = std::abs(step) == 9;
+  char t = p.piece[a];
+  if (t == 'R' + offset || (t == 'K' + offset && vertical) ||
+      (t == 'P' + offset && !space &&
+       (!vertical || step == (victim == Red ? 9 : -9))))
+    return a;
+  return b >= 0 && p.piece[b] == 'C' + offset ? b : -1;
+}
+
 bool can_check(int k, Move m) {
   return sensitive[k][m.from] || (check_squares[k][m.to] & (Line | Knight));
+}
+
+bool attacked_if_moved(const Position &p, Side victim, Move m) {
+  auto b = p;
+  relocate(b, m);
+  return b.attacked(victim);
 }
 
 bool exposes_general(const Position &p, Side mover, bool checked, Move m) {
   const auto &near = sensitive[p.king[mover]];
   if (!checked && !near[m.from] && (p.piece[m.to] || !near[m.to]))
     return false;
-  auto b = p;
-  relocate(b, m);
-  return b.attacked(mover);
+  return attacked_if_moved(p, mover, m);
 }
 
 template <bool captures = false, class Emit>
@@ -308,18 +346,9 @@ bool Position::attacked(Side victim) const {
   const int y = rank(king[victim]);
   const int k = king[victim];
   const char offset = victim == Red ? 32 : 0;
-  const char cannon = 'C' + offset, rook = 'R' + offset, soldier = 'P' + offset,
-             general = 'K' + offset;
   bool check = false;
   rays(k, [&](int a, int b, int space, int delta) {
-    if (a < 0)
-      return;
-    char t = piece[a];
-    const bool vertical = std::abs(delta) == 9;
-    check |= t == rook || (t == general && vertical) ||
-             (t == soldier && !space &&
-              (!vertical || delta == (victim == Red ? 9 : -9))) ||
-             (b >= 0 && piece[b] == cannon);
+    check |= ray_checker(*this, victim, a, b, space, delta) >= 0;
   });
   if (check)
     return true;
@@ -344,9 +373,7 @@ bool Position::attacked_after(Move m, Side victim) const {
     return exposes_general(*this, victim, in_check, m);
   if (!can_check(king[victim], m))
     return false;
-  auto b = *this;
-  relocate(b, m);
-  return b.attacked(victim);
+  return attacked_if_moved(*this, victim, m);
 }
 
 std::vector<Move> Position::legal(Side mover) const {
@@ -356,9 +383,39 @@ std::vector<Move> Position::legal(Side mover) const {
   // Chase analysis also calls legal() for the other side and on temporary
   // boards changed by relocate(), which does not maintain in_check.
   const bool checked = attacked(mover);
-  std::erase_if(moves, [&](Move m) {
-    return exposes_general(*this, mover, checked, m);
-  });
+  if (checked) {
+    // A non-general evasion must capture a checking piece, interpose on a
+    // checking line or horse leg, or remove the screen of a checking cannon.
+    const int k = king[mover];
+    int screen = -1;
+    bool line = false;
+    std::array<bool, 90> target{};
+    rays(k, [&](int a, int b, int space, int step) {
+      if (line)
+        return;
+      int attacker = ray_checker(*this, mover, a, b, space, step);
+      if (attacker < 0)
+        return;
+      if (attacker == b)
+        screen = a;
+      line = true;
+      for (int i = attacker; i != k; i -= step)
+        target[i] = true;
+    });
+    std::erase_if(moves, [&](Move m) {
+      if (m.from != k && m.from != screen &&
+          !(line ? target[m.to] : check_squares[k][m.to] & (Knight | Uncover)))
+        return true;
+      return attacked_if_moved(*this, mover, m);
+    });
+  } else {
+    const auto mask = check_mask(*this, mover);
+    std::erase_if(moves, [&](Move m) {
+      if (!(mask[m.from] & Uncover) && !(mask[m.to] & Screen))
+        return false;
+      return attacked_if_moved(*this, mover, m);
+    });
+  }
   return moves;
 }
 
@@ -400,17 +457,7 @@ std::vector<Move> Position::tactical(bool &has_legal) const {
 std::vector<Move> Position::captures_and_checks(bool &has_legal) const {
   std::vector<Move> moves;
   moves.reserve(12);
-  const int k = king[other(turn)];
-  auto mask = check_squares[k];
-  rays(k, [&](int a, int b, int space, int step) {
-    // Only the first two blockers can uncover a line attack. With no
-    // second piece there is nothing to uncover on this ray.
-    if (a >= 0 && b >= 0)
-      mask[a] = mask[b] = Uncover;
-    if (a >= 0 && piece[a] == (turn == Red ? 'C' : 'c'))
-      for (int i = 1; i <= space; ++i)
-        mask[k + i * step] |= Screen;
-  });
+  const auto mask = check_mask(*this, other(turn));
   generate_side<false>(*this, turn, [&](Move m) {
     if (!piece[m.to]) {
       int direct = check_types[static_cast<unsigned char>(piece[m.from])];
