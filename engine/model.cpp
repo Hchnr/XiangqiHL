@@ -61,13 +61,23 @@ struct Material {
     return 5 * (3 * officers + std::min(2, own[3])) + opp[4] + opp[5];
   }
 
+  int force(Side side) const {
+    const auto &c = counts[side];
+    return std::min(4, 2 * c[0] + c[1] + c[2]);
+  }
+
   int scale_index(Side ahead) const {
-    auto force = [&](Side side) {
-      const auto &c = counts[side];
-      return std::min(4, 2 * c[0] + c[1] + c[2]);
-    };
     return 3 * (5 * force(ahead) + force(other(ahead))) +
            std::min(2, counts[ahead][3]);
+  }
+
+  int phase_score(const std::array<int, phase_bins> &table) const {
+    const int red = force(Red), black = force(Black);
+    const int r = 7 * (5 * red + black), b = 7 * (5 * black + red);
+    int score = 0;
+    for (int t = 0; t < 7; ++t)
+      score += counts[Red][t] * table[r + t] - counts[Black][t] * table[b + t];
+    return score;
   }
 
   void record(int i, int side, int t, int index) {
@@ -452,6 +462,8 @@ int Model::score(const Position &p) const {
   if (use_balance)
     sum += balance[material.balance_index(Red)] -
            balance[material.balance_index(Black)];
+  if (use_phase)
+    sum += material.phase_score(phase);
   // Pick the stronger side from the corrected red-centric score.
   // The same board must give opposite values for opposite turns.
   if (use_scale) {
@@ -478,7 +490,8 @@ void Model::set(const std::vector<int> &v) {
   }
   if (v.size() != v4size && v.size() != v5size && v.size() != v6size &&
       v.size() != v7size && v.size() != v8size && v.size() != v9size &&
-      v.size() != v10size && v.size() != v11size && v.size() != v12size)
+      v.size() != v10size && v.size() != v11size && v.size() != v12size &&
+      v.size() != v13size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -513,16 +526,21 @@ void Model::set(const std::vector<int> &v) {
   }
   if (v.size() >= v11size && v[v10size] != 0 && v[v10size] != 1)
     throw std::invalid_argument("root pvs");
-  if (v.size() == v12size &&
-      std::any_of(v.begin() + v11size, v.end(),
+  if (v.size() >= v12size &&
+      std::any_of(v.begin() + v11size, v.begin() + v12size,
                   [](int n) { return n < -256 || n > 256; }))
     throw std::invalid_argument("material scale");
   *this = Model{};
   enabled = true;
   root_pvs = v.size() >= v11size && v[v10size];
-  if (v.size() == v12size) {
+  if (v.size() >= v12size) {
     std::copy_n(v.begin() + v11size, scale_bins, scale.begin());
     use_scale = std::any_of(scale.begin(), scale.end(),
+                            [](int n) { return n != 0; });
+  }
+  if (v.size() == v13size) {
+    std::copy_n(v.begin() + v12size, phase_bins, phase.begin());
+    use_phase = std::any_of(phase.begin(), phase.end(),
                             [](int n) { return n != 0; });
   }
   if (v.size() != v4size) {

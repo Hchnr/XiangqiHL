@@ -17,7 +17,7 @@ from tune.recipes import S70, read
 BINS = 225
 
 
-def indices(openings, records, meta):
+def indices(openings, records, meta, measure=xq.balance_indices):
     """Recover absolute counts at each PV leaf, including captures within it."""
     result = []
     for r in records:
@@ -37,7 +37,7 @@ def indices(openings, records, meta):
                 assert list(meta[len(result), :2]) == [ix, j]
                 for m in lines[j]:
                     g.push(m)
-                result.append(xq.balance_indices(g))
+                result.append(measure(g))
                 for _ in lines[j]:
                     g.pop()
             g.push(move)
@@ -46,7 +46,7 @@ def indices(openings, records, meta):
     return np.asarray(result, dtype=int)
 
 
-def samples(roots, base):
+def samples(roots, base, measure=xq.balance_indices):
     weights = np.array(base[W:PRIOR] + base[EXTRA:SOURCE], dtype=float)
     batches = leaf_batches(roots, weights)
     parts = []
@@ -55,7 +55,7 @@ def samples(roots, base):
             number, m, _, score, valid = next(batches)
             assert number == season
             assert all(r["index"] == shard * 256 + j for j, r in enumerate(records))
-            bins = indices(openings, records, m)
+            bins = indices(openings, records, m, measure)
             games = 4096 * season + m[:, 0].astype(int)
             parts.append((games[valid], m[valid], score[valid], bins[valid]))
         print(root.name, "complete", flush=True)
