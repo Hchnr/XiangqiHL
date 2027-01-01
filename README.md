@@ -1,10 +1,22 @@
-# XiangqiHL · v0.0.5
+# XiangqiHL
 
 M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端、确定性棋谱回放和验收套件。M1 提供独立运行的 B0 基线和分档评测工具。当前优先提升整盘棋力。棋规、历史约束和与外库的差异见 [rules/README.md](rules/README.md)。
 
-## 运行 R595
+## 运行 S46（推荐试用）
 
-开发版 [S46](bench/search-tuning.md) 在 512 局独立的 4,000 节点复赛中对 R595 得分 57.32%。可将下方命令中的模型路径改为 `models/dev595/s46.txt` 试用。固定节点结果不能代替等时确认。旧模型保留原搜索行为。
+[S46](models/dev595/s46.txt) 使用自弈学到的安静着排序，结合根着减深和静态搜索调整。引擎运行时只需这个整数模型文件。编译需要 C++20 编译器和 CMake 3.20 或更高版本。
+
+```bash
+cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build-engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/dev595/s46.txt
+```
+
+每方 10 秒加每着 0.1 秒，S46 对原始 R595 的预选得分为 56.05%。另取 256 个新开局换色确认，512 局取得 248 胜、98 和、166 负，得分 **58.01%**，单侧 95% 下界 **54.98%**，零故障。独立的每着 4,000 节点复测得分为 57.32%。
+
+这是单机开发赛。等时赛使用冻结的 S46 程序，当前源码还包含后来验证过的加速改动。第六批正式模型仍为 R595。详见[开发记录与复跑方法](bench/search-tuning.md)和[逐开局得分](bench/dev595-pairs.csv)。
+
+## 运行 R595
 
 第六批以 R397 为父版，完成第 501–600 轮实验。最终暂留 R595。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
 
