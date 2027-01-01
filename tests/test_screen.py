@@ -5,12 +5,14 @@ import unittest
 from learn.model import engine, identity
 from tune.openings import PROBE_SHA, PROBE_SIZES, SHA
 from tune.recipes import (
+    FORCING,
     FRONTIER,
     FOLLOWUPS,
     NEXT,
     PARENT,
     PROBES,
     S46,
+    forcing_variants,
     frontier_variants,
     followup_variants,
     probe_variants,
@@ -253,11 +255,12 @@ class FixedOpponent(unittest.TestCase):
             | probes
             | followup_variants()[1]
             | frontier_variants()[1]
+            | forcing_variants()[1]
         )
         with Path("bench/dev595.csv").open(newline="") as f:
             rows = list(csv.DictReader(f))
         self.assertEqual(len(rows), len(recipes))
-        self.assertEqual(sum(int(row["plies"]) for row in rows), 2606655)
+        self.assertEqual(sum(int(row["plies"]) for row in rows), 2793401)
         self.assertEqual(
             {row["id"] for row in rows[PROBES.start :] if int(row["passed"])},
             {"S69", "S70", "S71", "S92", "S99"},
@@ -268,7 +271,7 @@ class FixedOpponent(unittest.TestCase):
             self.assertEqual(row["setting"], recipes[i][0])
             opponent = (
                 "S70"
-                if i in FOLLOWUPS or i in FRONTIER
+                if i in FOLLOWUPS or i in FRONTIER or i in FORCING
                 else "S46" if i >= NEXT else "R595"
             )
             self.assertEqual(row["opponent"], opponent)
