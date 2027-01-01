@@ -9,14 +9,16 @@ std::string loses(Side s) { return s == Red ? "0-1" : "1-0"; }
 Game::Game(std::string_view fen) : history{Position::parse(fen)} {}
 
 void Game::advance(Move m) {
-  auto next = position().after(m);
-  history.push_back(next);
+  // Copy directly into the undo stack. Reallocation may invalidate
+  // the source, so use only the new back() after push_back returns.
+  history.push_back(position());
   try {
     path.push_back(m);
   } catch (...) {
     history.pop_back();
     throw;
   }
+  history.back().apply(m);
 }
 
 void Game::push(Move m) {
