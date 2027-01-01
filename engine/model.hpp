@@ -61,6 +61,9 @@ enum Method {
   RootCheck,
   Methods
 };
+constexpr int v5size = v4size + Methods + relations + squares + direction_bins;
+// Optional v6 search parameters. Zero preserves the v5 search in each case.
+enum Tuning { RootLate, RootDepth, QuietTail, QCount, TuningSize };
 struct Model {
   bool enabled = false;
   std::array<int, Options> opt{};
@@ -70,6 +73,7 @@ struct Model {
   std::array<int, relations> interaction{};
   std::array<int, squares> source{};
   std::array<int, direction_bins> directions{};
+  std::array<int, TuningSize> tuning{};
   int active = 0;
   bool directional = false;
   void set(const std::vector<int> &);
