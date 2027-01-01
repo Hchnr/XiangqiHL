@@ -11,7 +11,7 @@ part=${1:?part 0 or 1}
 # The module must live outside the frozen directories (deep/ hl/ learn/ arena/
 # bench/). Default: a new tools/ directory at the repository root.
 module=${CONFIRM300:-"$PWD/tools/confirm300.py"}
-export PYTHONPATH="$PWD:$PWD/build6:$H/py312${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$PWD:$PWD/build/6:$H/py312${PYTHONPATH:+:$PYTHONPATH}"
 export OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 unset PYTHONOPTIMIZE
 out="$L/confirm300"

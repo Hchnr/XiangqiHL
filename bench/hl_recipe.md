@@ -6,11 +6,11 @@
 
 ```bash
 export XQ="${XQ:-$HOME/.cache/xiangqihl/m0}"
-cmake -S . -B build4 -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$XQ/venv/bin/python"
-cmake --build build4 -j2
-ctest --test-dir build4 --output-on-failure
-printf 'uci\nisready\nposition startpos\ngo nodes 32000\nquit\n' | build4/b0 --model models/hl100/selected.txt
-PYTHONPATH=build4 "$XQ/venv/bin/python" -m bench.profiles --round 20 > /tmp/hl-r020.txt
+cmake -S . -B build/4 -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$XQ/venv/bin/python"
+cmake --build build/4 -j2
+ctest --test-dir build/4 --output-on-failure
+printf 'uci\nisready\nposition startpos\ngo nodes 32000\nquit\n' | build/4/b0 --model models/hl100/selected.txt
+PYTHONPATH=build/4 "$XQ/venv/bin/python" -m bench.profiles --round 20 > /tmp/hl-r020.txt
 ```
 
 模型依次包含 14 个搜索开关或系数、377 个静态估值权重与 350 个安静着目的地偏好。7 类棋子各用 10 行、5 个左右对称列。黑方纵坐标反转。训练以红方视角表示特征，搜索按行棋方取符号。`no_fit.txt` 保留入选谱系中的手工搜索和估值调整，去掉自弈拟合增量。它也受到同一次版本筛选的间接影响。不能由此归因某一张表的单独贡献。
@@ -40,7 +40,7 @@ PYTHONPATH="$base" "$PYTHON" -m learn.data openings "$M" "$H/pools.json"
 work=$(mktemp -d)
 cp -r learn arena bench "$work/"
 mkdir "$work/build"
-cp build4/b0 build4/xq_native*.so "$work/build/"
+cp build/4/b0 build/4/xq_native*.so "$work/build/"
 cp "$H/train.gz" "$H/pools.json" "$work/"
 cp -r tests "$work/"
 cd "$work"

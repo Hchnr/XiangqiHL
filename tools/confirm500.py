@@ -2,7 +2,7 @@
 
 Fifth batch of post-selection play (hl500). The winner comes from
 <root>/series/winner.json, which contains only {id, v}; the fixed parent is
-R397 in models/hl400/selected.txt and the new binary is build6/b0. The
+R397 in models/hl400/selected.txt and the new binary is build/6/b0. The
 ablation control is derived from the winner vector instead of being read from
 a stored field. Every stage uses its own opening pool from <root>/pools.json.
 All outputs stay under <root>/confirm500/.
@@ -37,7 +37,7 @@ from tests.pikafish import ENGINE, HASHES, NNUE
 R397_ID = "0a9bc071fe0b64058ae2708b7cf53721fa692f8e48c76219ad15e711d5c51168"
 R397_MODEL = Path("models/hl400/selected.txt")
 R397_SHA = "31066c68f3a971a1842e0d3d316f12f82353facf4c2b4cb490f9238ffd75172c"
-BUILD = "build6/b0"
+BUILD = "build/6/b0"
 BUILD_SHA = "b1d78f4dfd913b655a8360c04fd908388e7482f6c58e56ba184bee6bbeabc84e"
 NATIVE_SHA = "dccbfd3558b1b1882bb9cad6c7d55b65882f74101c5a5509de92c12fbd8c4c19"
 POOLS_SHA = "b577674f9af02b58a95b9718d97ef188d8e5869df1d6b1ac18feb0eb2de60d82"

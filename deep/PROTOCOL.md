@@ -13,7 +13,7 @@ dependencies. The paths below follow the handover's shared-cache layout.
 export CACHE=/share-mixed/project/eai_pwm/home/hcr/.cache/xiangqihl
 export L="$CACHE/hl300" H="$CACHE/hl100"
 export PYTHON="$CACHE/m0/venv/bin/python"
-export PYTHONPATH="$PWD/build6:$H/py312" OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="$PWD/build/6:$H/py312" OPENBLAS_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 export LEDGER="$PWD/plans/v0.0.1_kickoff/eval_record_v1_20161230.md"
 "$PYTHON" -m deep.series "$L/series" --ledger "$LEDGER" --workers 80
 ```

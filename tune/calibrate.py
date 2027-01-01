@@ -248,7 +248,7 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("trial", type=Path)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--parent", type=Path, default=Path("build6/b0"))
+    mode.add_argument("--parent", type=Path, default=Path("build/6/b0"))
     mode.add_argument(
         "--challenge",
         type=Path,

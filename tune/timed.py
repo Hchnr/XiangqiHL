@@ -200,7 +200,7 @@ def control_model(v, base):
 
 def run(root, trial, parent, workers, stages):
     if digest(root / "pools.json") != SHA or digest(parent) != BUILD_SHA:
-        raise ValueError("expected the frozen opening pool and original build6/b0")
+        raise ValueError("expected the frozen opening pool and original build/6/b0")
     pools = json.loads((root / "pools.json").read_bytes())
     slot, v, reports = select(root, pools)
     base = Path("models/hl600/selected.txt").resolve()
@@ -311,7 +311,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("trial", type=Path)
-    parser.add_argument("--parent", type=Path, default=Path("build6/b0"))
+    parser.add_argument("--parent", type=Path, default=Path("build/6/b0"))
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--through", choices=ALL_STAGES, default="smoke")
     args = parser.parse_args()
