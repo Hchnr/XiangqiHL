@@ -7,13 +7,29 @@ import tempfile
 import unittest
 
 from arena.referee import START
-from bench.archive import digest, encoded
-from learn.duel import aggregate
-from learn.model import identity
+from bench.archive import encoded
 from tune import timed
 
 
 class Timed(unittest.TestCase):
+    def test_archive_integrity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            timed.preflight(root)
+            path = root / "smoke-000.gz"
+            path.write_bytes(b"old")
+            with self.assertRaisesRegex(ValueError, "manifest"):
+                timed.preflight(root)
+            (root / "manifest.json").write_bytes(b"{}")
+            timed.preflight(root)
+            report = root / "smoke.json"
+            report.write_bytes(encoded(dict(files=[timed.digest(path)] * 64)))
+            with self.assertRaisesRegex(ValueError, "smoke-001"):
+                timed.preflight(root)
+            path.write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "smoke-000"):
+                timed.preflight(root)
+
     def test_pair_headers(self):
         op = dict(family_id="one", seed=1, moves=[])
         games = []
@@ -49,8 +65,11 @@ class Timed(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 timed.verify(op, "p", [{**games[0], field: val}, games[1]])
 
+    @unittest.skipUnless(find_spec("numpy"), "bootstrap requires NumPy")
     def test_retest_binding(self):
-        pools = {"screen": [dict(family_id=str(i)) for i in range(6400)]}
+        pools = {
+            "screen": [dict(family_id=str(i), moves=["b0c2"]) for i in range(6400)]
+        }
         _, recipes = timed.variants()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -58,34 +77,41 @@ class Timed(unittest.TestCase):
                 folder = root / f"retest{slot:02}"
                 folder.mkdir()
                 start *= 64
-                cfg = dict(
-                    slot=slot,
-                    model=identity(recipes[slot][1]),
-                    parent=timed.PARENT,
-                    pools=timed.SHA,
-                    nodes=timed.NODES,
-                    first=start,
-                    count=timed.COUNT,
-                )
+                (root / f"pilot{slot:02}.gz").write_bytes(b"pilot")
+                cfg = timed.config(root, slot, *recipes[slot])
+                (folder / "trial.txt").write_bytes(timed.model_bytes(recipes[slot][1]))
                 (folder / "config.json").write_bytes(encoded(cfg))
                 pairs = [
                     dict(
                         role="retest",
                         family=op["family_id"],
                         games=[
-                            dict(result="1-0", moves=["a3a4"]),
-                            dict(result="0-1", moves=["c3c4"]),
+                            dict(
+                                result="1-0",
+                                moves=["a3a4"],
+                                trace=[[4000, 3200, 3, 28]],
+                            ),
+                            dict(
+                                result="0-1",
+                                moves=["c3c4"],
+                                trace=[[4000, 3000, 3, 28]],
+                            ),
                         ],
                     )
                     for op in pools["screen"][start : start + timed.COUNT]
                 ]
                 path = folder / "pairs.gz"
                 path.write_bytes(gzip.compress(encoded(pairs)))
-                report = dict(pairs_sha=digest(path), **aggregate(pairs))
+                report = timed.summarize(
+                    pools["screen"][start : start + timed.COUNT], pairs, path
+                )
                 (folder / "report.json").write_bytes(encoded(report))
             winner, v, _ = timed.select(root, pools)
             self.assertEqual(winner, min(timed.BLOCKS))
             self.assertEqual(v, recipes[winner][1])
+            pairs[0]["games"][0]["trace"][0][0] = 3900
+            with self.assertRaisesRegex(ValueError, "node budget"):
+                timed.validate(pools["screen"][start], pairs[0])
             report["score"] = 0.6
             (folder / "report.json").write_bytes(encoded(report))
             with self.assertRaisesRegex(ValueError, "pairs"):

@@ -16,10 +16,18 @@ from bench.confirm import check
 from learn.duel import aggregate, score
 from learn.model import identity
 from learn.run import save
-from tools.confirm600 import BUILD_SHA, CLOCK, pieces_of, play, resample, write_once
+from tools.confirm600 import (
+    BUILD_SHA,
+    CLOCK,
+    model_bytes,
+    pieces_of,
+    play,
+    resample,
+    write_once,
+)
 from tune.openings import SHA, SIZES
 from tune.recipes import PARENT, read, variants
-from tune.retest import BLOCKS, COUNT, NODES
+from tune.retest import BLOCKS, COUNT, config, summarize, validate
 
 STAGES = ("smoke", "pre", "confirm")
 ROLES = ["Trial", "R595"]
@@ -45,24 +53,20 @@ def select(root, pools):
         cfg = json.loads((folder / "config.json").read_bytes())
         report = json.loads((folder / "report.json").read_bytes())
         path = folder / "pairs.gz"
+        label, v = recipes[slot]
         if (
-            cfg["model"] != identity(recipes[slot][1])
-            or cfg["parent"] != PARENT
-            or cfg["pools"] != SHA
-            or cfg["nodes"] != NODES
-            or cfg["slot"] != slot
-            or cfg["first"] != 64 * block
-            or cfg["count"] != COUNT
+            cfg != config(root, slot, label, v)
+            or (folder / "trial.txt").read_bytes() != model_bytes(v)
             or digest(path) != report["pairs_sha"]
         ):
             raise ValueError(f"unexpected validation inputs: {slot}")
         pairs = json.loads(gzip.decompress(path.read_bytes()))
         ops = pools["screen"][64 * block : 64 * block + COUNT]
-        if (
-            [p["family"] for p in pairs] != [op["family_id"] for op in ops]
-            or any(p["role"] != "retest" or len(p["games"]) != 2 for p in pairs)
-            or any(report[k] != v for k, v in aggregate(pairs).items())
-        ):
+        if len(ops) != COUNT or len(pairs) != COUNT:
+            raise ValueError("incomplete validation pairs")
+        for op, p in zip(ops, pairs, strict=True):
+            validate(op, p)
+        if report != summarize(ops, pairs, path):
             raise ValueError(f"unexpected validation pairs: {slot}")
         reports[slot] = report
     winner = max(sorted(reports), key=lambda s: reports[s]["score"])
@@ -129,6 +133,24 @@ def summary(ops, records):
     )
 
 
+def preflight(dest):
+    """Never regenerate the inputs to a published stage or relabel orphan games."""
+    if not (dest / "manifest.json").exists() and (
+        any(dest.glob("*.gz")) or any(dest.glob("*.json"))
+    ):
+        raise ValueError("timed archive has no manifest")
+    for stage in STAGES:
+        report = dest / f"{stage}.json"
+        if report.exists():
+            hashes = json.loads(report.read_bytes())["files"]
+            if len(hashes) != SIZES[stage]:
+                raise ValueError(f"incomplete {stage} report")
+            for i, sha in enumerate(hashes):
+                path = dest / f"{stage}-{i:03}.gz"
+                if not path.is_file() or digest(path) != sha:
+                    raise ValueError(f"published pair lost or changed: {path}")
+
+
 def run(root, trial, parent, workers, stages):
     if digest(root / "pools.json") != SHA or digest(parent) != BUILD_SHA:
         raise ValueError("expected the frozen opening pool and original build6/b0")
@@ -140,8 +162,9 @@ def run(root, trial, parent, workers, stages):
     dest.mkdir(exist_ok=True)
     with (dest / "writer.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        preflight(dest)
         candidate = dest / "trial.txt"
-        write_once(candidate, (" ".join(map(str, v)) + "\n").encode())
+        write_once(candidate, model_bytes(v))
         commands = dict(
             Trial=[str(trial), "--model", str(candidate)],
             R595=[str(parent), "--model", str(base)],
