@@ -60,13 +60,13 @@ class FixedOpponent(unittest.TestCase):
         }
         with self.assertRaisesRegex(ValueError, "incomplete"):
             allocate(results)
-        blocks = allocate(results, probes=True)
+        blocks = allocate(results, group="probes")
         self.assertEqual(blocks, dict(zip(PROBES, PROBE_BLOCKS)))
         families = [i for b in blocks.values() for i in range(64 * b, 64 * b + COUNT)]
         self.assertEqual(families, list(range(PROBE_SIZES["retest"])))
         del results[PROBES[-1]]
         with self.assertRaisesRegex(ValueError, "incomplete"):
-            allocate(results, probes=True)
+            allocate(results, group="probes")
 
     def test_models(self):
         base, trials = variants()

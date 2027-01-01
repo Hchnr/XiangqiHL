@@ -103,25 +103,38 @@ FOLLOWUP_EXCLUDED = {
 }
 
 
-def rebuild(pool, *, probes=False, followups=False):
-    if probes and followups:
+# S88–111 exclude all earlier official and development openings.
+FRONTIER_START = 167532001
+FRONTIER_SIZES = dict(screen=1536, anchor=384, retest=1024, pre=256, confirm=256)
+FRONTIER_SHA = "8ff5f8e9cdd334253172efe49f2f1255e9310c4bb7e59e2d3c31022d255e33c7"
+FRONTIER_EXCLUDED = {
+    167532534,
+    167533583,
+    167533617,
+    167533877,
+    167534435,
+    167535539,
+    167535663,
+    167535817,
+    167536091,
+    167536161,
+    167536342,
+}
+
+POOLS = {
+    "refinements": (START, SIZES, EXCLUDED, SHA),
+    "probes": (PROBE_START, PROBE_SIZES, PROBE_EXCLUDED, PROBE_SHA),
+    "followups": (FOLLOWUP_START, FOLLOWUP_SIZES, FOLLOWUP_EXCLUDED, FOLLOWUP_SHA),
+    "frontier": (FRONTIER_START, FRONTIER_SIZES, FRONTIER_EXCLUDED, FRONTIER_SHA),
+}
+
+
+def rebuild(pool, *, probes=False, followups=False, frontier=False):
+    choices = {"probes": probes, "followups": followups, "frontier": frontier}
+    enabled = [name for name, active in choices.items() if active]
+    if len(enabled) > 1:
         raise ValueError("mixed opening pools")
-    if followups:
-        start, sizes, excluded, expected = (
-            FOLLOWUP_START,
-            FOLLOWUP_SIZES,
-            FOLLOWUP_EXCLUDED,
-            FOLLOWUP_SHA,
-        )
-    elif probes:
-        start, sizes, excluded, expected = (
-            PROBE_START,
-            PROBE_SIZES,
-            PROBE_EXCLUDED,
-            PROBE_SHA,
-        )
-    else:
-        start, sizes, excluded, expected = START, SIZES, EXCLUDED, SHA
+    start, sizes, excluded, expected = POOLS[enabled[0] if enabled else "refinements"]
     todo = [name for name, n in sizes.items() for _ in range(n)]
     random.Random(start).shuffle(todo)
     groups = {name: [] for name in sizes}
@@ -162,6 +175,12 @@ if __name__ == "__main__":
     groups.add_argument(
         "--followups", action="store_true", help="generate the separate S84–87 pool"
     )
+    groups.add_argument(
+        "--frontier", action="store_true", help="generate the separate S88–111 pool"
+    )
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        save(args.output, rebuild(pool, probes=args.probes, followups=args.followups))
+        data = rebuild(
+            pool, probes=args.probes, followups=args.followups, frontier=args.frontier
+        )
+        save(args.output, data)

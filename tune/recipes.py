@@ -11,6 +11,7 @@ S70 = "1ec746a121d7c704d21fbaecfe4fe57506a2d24ec4f1199e7a70c4177abf17ae"
 NEXT = 53
 PROBES = range(68, 84)
 FOLLOWUPS = range(84, 88)
+FRONTIER = range(88, 112)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -26,7 +27,7 @@ def read(path, expected, size=SIZE):
 
 
 def parent_sha(slot):
-    if slot in FOLLOWUPS:
+    if slot in FOLLOWUPS or slot in FRONTIER:
         return S70
     return PARENT if slot < NEXT else S46
 
@@ -34,7 +35,7 @@ def parent_sha(slot):
 def primary(slot, base):
     if slot < NEXT:
         return base
-    if slot in FOLLOWUPS:
+    if slot in FOLLOWUPS or slot in FRONTIER:
         return read("models/dev595/s70.txt", S70, SIZE + 6)
     return read("models/dev595/s46.txt", S46, SIZE + 4)
 
@@ -250,3 +251,57 @@ def followup_variants():
         slot: (f"S46 mate={mate} searched_penalty=0", s46 + [mate, 0])
         for slot, mate in zip(FOLLOWUPS, (5, 6, 7, 8), strict=True)
     }
+
+
+RELATIONS = {
+    "partners": "b43a939592ed7bb33aa16cb3a94fb44db31f25aff79036862954551345ad9521",
+    "pressure": "385dacf4bac03d495c879c210215a6f0b6154b75a50c1c45c969f50f5c696395",
+    "combined": "c5f42f587e2d0ce873e35229e97bb7dd442e2e888094907e5ddf8c8d59369ebf",
+    "palace": "3ac827cf314bf39dc53e09e5a1941641a0676d59ee097b9089992e689cd5a387",
+    "tactical": "7550bdced421bc8f16e87309752068e339007bbec5dda7ff585c42c61786bb27",
+}
+
+
+def frontier_variants():
+    """S88–111 compare selective search and self-play fits against S70."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(FRONTIER.start, base)
+    out = []
+    # S88–95. Separate capture probes and quiet counting before combining.
+    for capture in (1, 2, 3):
+        out.append((f"S70 capture_reduction={capture}", parent + [capture, 0]))
+    for tail, capture in ((4, 0), (6, 0), (8, 0), (10, 0), (6, 2)):
+        v = parent.copy()
+        v[SIZE + 2] = tail
+        name = f"S70 quiet_count=1 tail={tail} capture_reduction={capture}"
+        out.append((name, v + [capture, 1]))
+
+    # S96–102. Keep all ordering terms and search switches fixed.
+    fitted = {}
+    for name, sha in RELATIONS.items():
+        v = read(f"models/dev595/{name}.txt", sha, SIZE + 6)
+        fitted[name] = v
+        out.append((f"S70 {name}", v))
+    for name in ("partners", "combined"):
+        pairs = zip(parent, fitted[name], strict=True)
+        out.append((f"S70 half {name}", [a + round((b - a) / 2) for a, b in pairs]))
+
+    # S103–111. Revisit ordering, reductions and checks with horizon mates on.
+    out.append(("S70 original ordering", base + parent[SIZE:]))
+    v = parent.copy()
+    for i in (*range(PRIOR, V4), *range(SOURCE, SIZE)):
+        v[i] = round(v[i] / 2)
+    out.append(("S70 order x 0.5", v))
+    for suffix in ([2, 2, 10, 1], [3, 3, 7, 1]):
+        out.append((f"S70 {suffix}", parent[:SIZE] + suffix + parent[-2:]))
+    for key, value in (
+        ("qdepth", 6),
+        ("checkextend", 1),
+        ("retake", 1),
+        ("rootcheck", 1),
+        ("check", 900),
+    ):
+        v = parent.copy()
+        v[O[key] if key in O else V4 + METHODS.index(key)] = value
+        out.append((f"S70 {key}={value}", v))
+    return base, dict(zip(FRONTIER, out, strict=True))

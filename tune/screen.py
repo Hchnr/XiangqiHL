@@ -7,6 +7,7 @@ from hashlib import sha256
 from multiprocessing import Pool
 from string import hexdigits
 from pathlib import Path
+from typing import Callable, NamedTuple
 
 import xq_native as xq
 
@@ -16,59 +17,73 @@ from bench.audit_hl import verify_pair
 from learn.duel import NODES, aggregate, pair
 from learn.model import engine, identity
 from learn.run import save
-from tune.openings import FOLLOWUP_SHA, PROBE_SHA, SHA
+from tune.openings import (
+    FOLLOWUP_SHA,
+    FOLLOWUP_SIZES,
+    FRONTIER_SHA,
+    FRONTIER_SIZES,
+    PROBE_SHA,
+    PROBE_SIZES,
+    SHA,
+    SIZES,
+)
 from tune.recipes import (
     FOLLOWUPS,
+    FRONTIER,
     NEXT,
     PARENT,
     PROBES,
     followup_variants,
+    frontier_variants,
     parent_sha,
     primary,
     probe_variants,
     variants,
 )
 
-ORIGINAL = range(PROBES.start)
-POOL_SHA = {ORIGINAL: SHA, PROBES: PROBE_SHA, FOLLOWUPS: FOLLOWUP_SHA}
+
+class Series(NamedTuple):
+    slots: range
+    sha: str
+    sizes: dict
+    models: Callable
 
 
-def series(probes=False, followups=False):
-    if probes and followups:
-        raise ValueError("mixed opening pools")
-    if followups:
-        return FOLLOWUPS
-    return PROBES if probes else ORIGINAL
+# The first pool also holds S00–52. Only S53–67 enter the refinements ranking.
+SERIES = {
+    "refinements": Series(range(PROBES.start), SHA, SIZES, variants),
+    "probes": Series(PROBES, PROBE_SHA, PROBE_SIZES, probe_variants),
+    "followups": Series(FOLLOWUPS, FOLLOWUP_SHA, FOLLOWUP_SIZES, followup_variants),
+    "frontier": Series(FRONTIER, FRONTIER_SHA, FRONTIER_SIZES, frontier_variants),
+}
 
 
 def slot_series(slot):
-    for slots in POOL_SHA:
-        if slot in slots:
-            return slots
+    for name, spec in SERIES.items():
+        if slot in spec.slots:
+            return name
     raise ValueError("unknown candidate")
 
 
 def pool_sha(slot):
-    return POOL_SHA[slot_series(slot)]
+    return SERIES[slot_series(slot)].sha
 
 
-def load_series(root, probes=False, *, followups=False):
-    expected = POOL_SHA[series(probes, followups)]
+def load_series(root, group):
+    spec = SERIES[group]
     raw = (root / "pools.json").read_bytes()
-    if sha256(raw).hexdigest() != expected:
+    if sha256(raw).hexdigest() != spec.sha:
         raise ValueError("unexpected opening pool")
-    if followups:
-        base, recipes = followup_variants()
-    elif probes:
-        base, recipes = probe_variants()
-    else:
-        base, original = variants()
-        recipes = dict(enumerate(original))
+    base, recipes = spec.models()
+    if group == "refinements":
+        recipes = dict(enumerate(recipes))
+    if set(recipes) != set(spec.slots):
+        raise ValueError("unexpected candidate slots")
     return json.loads(raw), base, recipes
 
 
 def jobs(pools, slot, candidate, base):
-    index = slot_series(slot).index(slot)
+    index = SERIES[slot_series(slot)].slots.index(slot)
     result = []
     for role, width in (("screen", 64), ("anchor", 16)):
         group = pools[role][index * width : (index + 1) * width]
@@ -164,10 +179,7 @@ def run(root, pool, slots, audit, replay=False, resume=False):
     groups = {slot_series(i) for i in slots}
     if len(groups) != 1:
         raise ValueError("expected one series, got empty or mixed opening pools")
-    group = groups.pop()
-    pools, base, recipes = load_series(
-        root, group == PROBES, followups=group == FOLLOWUPS
-    )
+    pools, base, recipes = load_series(root, groups.pop())
     for i in slots:
         label, v = recipes[i]
         engine(v)  # Reject unsupported formats before launching worker jobs.

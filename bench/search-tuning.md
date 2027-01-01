@@ -408,3 +408,21 @@ with open(sys.argv[1]) as f:
 print(hashlib.sha256(encoded(reports)).hexdigest())
 PY
 ```
+
+## S88–111 独立筛选
+
+本轮固定以 S70 为主对手，锚点仍用 R595。S88–90 分别测试三种吃子减深。S91–94 在安静着计数下分别保留 4、6、8、10 着，S95 把 6 着与第二种吃子减深合用。S96–100 依次装入上表五组估值，S101–102 将 `partners` 和 `combined` 的增量减半。S103–111 在 S70 的一步杀探测下重试排序强度、根着减深、静态深度、延伸和将军排序。具体向量见 [frontier_variants](../tune/recipes.py)。
+
+新开局从种子 167532001 生成，排除 M1、HL100–600 和之前全部三组开发开局的规范化前缀。池摘要为 `8ff5f8e9cdd334253172efe49f2f1255e9310c4bb7e59e2d3c31022d255e33c7`。3,456 个独立开局族分为主筛 1,536、锚点 384、复测 1,024、预选和确认各 256。每个候选仍按主筛 128 局和锚点 32 局换色，主筛至少 54.6875%、锚点至少 43.75% 且改变实走才入围。全组复核后按主筛、锚点得分降序及编号升序取前四名，每名用独立的 256 个开局换色复测 4,000 节点。
+
+在根目录使用上文的 Python 环境与带扩展构建。下面的命令使用 Bash。
+
+```bash
+frontier=$(mktemp -d)
+python3 -m tune.openings "$frontier/pools.json" --frontier --workers 4
+python3 -m tune.screen "$frontier" {88..111} --workers 4 --resume
+python3 -m tune.retest "$frontier" frontier --workers 4
+python3 -m tune.screen "$frontier" {88..111} --workers 4 --audit
+```
+
+只有复测第一名得分超过 50% 时才运行 `python3 -m tune.challenge "$frontier" "$PWD/build/dev/b0" --frontier --workers 4 --through confirm`，同分取较小编号。双方使用同一份程序。预选点估计和独立确认单侧 95% 下界都须超过 50%，全程零故障，才更新推荐试用模型。
