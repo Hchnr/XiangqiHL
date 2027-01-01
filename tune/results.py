@@ -57,17 +57,17 @@ def results(path):
             lo, lower, hi = resample(values, pieces, (0.025, 0.05, 0.975))
             report.update(lower95=lower, ci95=[lo, hi])
     if external:
-        if set(external) not in ({"S46", "R595"}, {"S46", "R595", "S70"}):
+        chain = ("R595", "S46", "S70", "S156")[: len(external)]
+        if len(chain) < 2 or set(external) != set(chain):
             raise ValueError("unpaired external results")
-        for player, opponent in (("S46", "R595"), ("S70", "S46"), ("S70", "R595")):
-            if player not in external:
-                continue
-            if external[player][:2] != external[opponent][:2]:
-                raise ValueError("unpaired external results")
-            _, pieces, values = external[player]
-            reports["target", player, opponent] = paired_diff(
-                values, external[opponent][2], pieces
-            )
+        for i, player in enumerate(chain[1:], 1):
+            for opponent in reversed(chain[:i]):
+                if external[player][:2] != external[opponent][:2]:
+                    raise ValueError("unpaired external results")
+                _, pieces, values = external[player]
+                reports["target", player, opponent] = paired_diff(
+                    values, external[opponent][2], pieces
+                )
     return reports
 
 
