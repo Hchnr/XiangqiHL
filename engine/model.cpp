@@ -51,6 +51,9 @@ struct Material {
   };
   Piece list[32];
   int n = 0;
+  // Nonempty mobility targets, in piece order. Each side has at most
+  // two rooks, two cannons (four rays each) and two horses (eight jumps).
+  uint8_t targets[64], end[32];
 
   int balance_index(Side us) const {
     const auto &own = counts[us], &opp = counts[other(us)];
@@ -65,16 +68,20 @@ struct Material {
   }
 };
 
-template <class Add>
+template <bool related, class Add>
 void terms(const Position &p, Material &material, bool mobility, bool tactical,
            Add add) {
   const auto &b = p.piece;
+  int used = 0;
   for_each_piece(p, [&](int i, int f, int r) {
     char c = b[i];
     int side = c >= 'a', sign = side ? -1 : 1;
     int t = kind(c), y = side ? 9 - r : r;
     int index = piece_bin(t, y, f);
-    material.record(i, side, t, index);
+    if constexpr (related)
+      material.record(i, side, t, index);
+    else
+      ++material.counts[side][t];
     add(index, sign);
     add(350 + t, sign);
     int enemy = p.king[1 - side];
@@ -94,6 +101,8 @@ void terms(const Position &p, Material &material, bool mobility, bool tactical,
         ++freedom;
         return;
       }
+      if constexpr (related)
+        material.targets[used++] = dst;
       bool own = (b[dst] >= 'a') == side;
       if (!own)
         ++freedom;
@@ -118,6 +127,8 @@ void terms(const Position &p, Material &material, bool mobility, bool tactical,
           attack(dst);
       });
     }
+    if constexpr (related)
+      material.end[material.n - 1] = used;
     add(362 + t, sign * (freedom - (t == 0 ? 8 : 4)));
     if (freedom < 2)
       add(365 + t, sign);
@@ -204,12 +215,16 @@ void control(const Position &p, int i, int t, Visit visit, int from = -1) {
 // nonzero weights when evaluating a deployed model.
 template <class Add>
 void relations_for(const Position &p, const Material &material, int mask,
-                   Add add) {
+                   bool mobility, Add add) {
   const auto &b = p.piece;
-  const auto &[counts, major, list, n] = material;
+  const auto &[counts, major, list, n, targets, end] = material;
+  int next = 0;
   // At most 16 friendly attackers per square, with costs up to 20.
-  uint8_t ctrl[2][90]{}, cheapest[2][90]{};
-  constexpr int cost[] = {9, 4, 5, 1, 2, 2, 20};
+  uint8_t ctrl[2][90]{}, cheapest[2][90];
+  constexpr uint8_t cost[] = {9, 4, 5, 1, 2, 2, 20};
+  // An unattacked square has a cost above all seven piece values.
+  for (auto &side : cheapest)
+    std::fill_n(side, 90, 21);
   if (mask & 2) {
     // The first six columns are signed cross-products of piece counts.
     // The final column counts all pieces of a type with a matching partner.
@@ -280,29 +295,26 @@ void relations_for(const Position &p, const Material &material, int mask,
     // separately by the legal exchange search.
     auto hit = [&](int j) {
       ++ctrl[u][j];
-      if (!cheapest[u][j] || cost[t] < cheapest[u][j])
-        cheapest[u][j] = cost[t];
+      cheapest[u][j] = std::min(cheapest[u][j], cost[t]);
       add(((b[j] >= 'a') == u ? 399 : 448) + 7 * t + kind(b[j]), sgn);
     };
-    control<false>(p, i, t, hit);
+    if (mobility && t <= 2) {
+      while (next < end[k])
+        hit(targets[next++]);
+    } else
+      control<false>(p, i, t, hit);
   }
   if (mask & 4)
     for (int k = 0; k < n; ++k) {
       const auto &piece = list[k];
       int i = piece.square, u = piece.side, t = piece.type, sgn = u ? -1 : 1;
       int own = ctrl[u][i], opp = ctrl[1 - u][i];
-      if (own)
-        add(546 + t, sgn);
-      if (!own && opp)
-        add(553 + t, sgn);
-      if (opp > own)
-        add(560 + t, sgn);
-      if (opp && cheapest[1 - u][i] < cost[t])
-        add(567 + t, sgn);
-      if (own >= 2)
-        add(574 + t, sgn);
-      if (opp >= 2)
-        add(581 + t, sgn);
+      add(546 + t, sgn * (own > 0));
+      add(553 + t, sgn * (!own && opp));
+      add(560 + t, sgn * (opp > own));
+      add(567 + t, sgn * (cheapest[1 - u][i] < cost[t]));
+      add(574 + t, sgn * (own >= 2));
+      add(581 + t, sgn * (opp >= 2));
     }
 }
 } // namespace
@@ -375,7 +387,7 @@ std::array<int, relations> describe(const Position &p) {
     int side = p.piece[i] >= 'a', t = kind(p.piece[i]);
     material.record(i, side, t, piece_bin(t, side ? 9 - r : r, f));
   });
-  relations_for(p, material, 15, [&](int i, int a) { x[i] += a; });
+  relations_for(p, material, 15, false, [&](int i, int a) { x[i] += a; });
   return x;
 }
 int direction(char c, Move m) {
@@ -394,7 +406,7 @@ int bin(char c, int i) {
 std::array<int, features> extract(const Position &p) {
   std::array<int, features> v{};
   Material material;
-  terms(p, material, true, true, [&](int k, int x) { v[k] += x; });
+  terms<false>(p, material, true, true, [&](int k, int x) { v[k] += x; });
   return v;
 }
 std::array<int, 2> balance_indices(const Position &p) {
@@ -408,11 +420,13 @@ std::array<int, 2> balance_indices(const Position &p) {
 int Model::score(const Position &p) const {
   int sum = 0;
   Material material;
-  terms(p, material, opt[Mobility], opt[Tactical],
-        [&](int k, int x) { sum += x * weights[k]; });
-  if (active)
-    relations_for(p, material, active,
+  auto add = [&](int k, int x) { sum += x * weights[k]; };
+  if (active) {
+    terms<true>(p, material, opt[Mobility], opt[Tactical], add);
+    relations_for(p, material, active, opt[Mobility],
                   [&](int k, int x) { sum += interaction[k] * x; });
+  } else
+    terms<false>(p, material, opt[Mobility], opt[Tactical], add);
   if (use_balance)
     sum += balance[material.balance_index(Red)] -
            balance[material.balance_index(Black)];
