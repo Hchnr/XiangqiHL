@@ -2,8 +2,8 @@ from pathlib import Path
 import unittest
 
 from learn.model import engine, identity
-from tune.recipes import PARENT, variants
-from tune.screen import jobs, summarize, verify_record
+from tune.recipes import NEXT, PARENT, S46, variants
+from tune.screen import jobs, replay_pair, summarize, verify_record
 from tune.retest import BLOCKS, COUNT
 
 
@@ -53,6 +53,50 @@ class FixedOpponent(unittest.TestCase):
                 [x - b for x, b in zip(half, base)],
                 [round((x - b) / 2) for x, b in zip(full, base)],
             )
+
+    def test_s46_challengers(self):
+        base, trials = variants()
+        p = {
+            role: [{"family_id": f"{role}{i}"} for i in range(len(trials) * width)]
+            for role, width in (("screen", 64), ("anchor", 16))
+        }
+        for i in (NEXT - 1, *range(NEXT, len(trials))):
+            tasks = jobs(p, i, trials[i][1], base)
+            self.assertTrue(all(task[2] == base for task in tasks[64:]))
+            main = base if i < NEXT else trials[46][1]
+            self.assertTrue(all(task[2] == main for task in tasks[:64]))
+            self.assertEqual(identity(main), PARENT if i < NEXT else S46)
+        self.assertEqual(trials[53][1][:-2], trials[46][1][:-2])
+        self.assertEqual(trials[53][1][-2:], [16, 1])
+
+    def test_replay_rejects_invalid_records(self):
+        from arena.referee import Referee
+
+        ref = Referee()
+        # Threefold repetition with no captures or checks.
+        moves = ["b0c2", "b9c7", "c2b0", "c7b9"] * 2
+        for move in moves:
+            ref.push(move)
+        result, reason = ref.verdict()[:2]
+        self.assertEqual(result, "1/2-1/2")
+        g = dict(
+            moves=moves[3:],
+            trace=[[2000, 1800, 3, 0]] * 5,
+            final=ref.state.fen(),
+            result=result,
+            reason=reason,
+        )
+        task = (dict(moves=moves[:3]), [], [], "screen")
+        pair = dict(games=[g, g])
+        self.assertEqual(replay_pair((task, pair)), 10)
+        for key, val in (
+            ("reason", "insufficient"),
+            ("result", "1-0"),
+            ("trace", []),
+            ("trace", [[1999, 1800, 3, 0]] * 5),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                replay_pair((task, dict(games=[g, {**g, key: val}])))
 
     def test_slots(self):
         p = pools()

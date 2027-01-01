@@ -1,4 +1,4 @@
-"""Fixed R595 challengers. Slot numbers determine the opening families forever."""
+"""Frozen challengers. Slot numbers determine opponents and opening families."""
 
 from pathlib import Path
 
@@ -6,6 +6,8 @@ from hl.layout import METHODS, PRIOR, SIZE, SOURCE, V4, W
 from learn.model import O, identity
 
 PARENT = "d32a5bdf726fb3a1c811e92e09b0f65bee5458113d0f0bda7e7bc6a3c6d28fa3"
+S46 = "2f6007f3db03bfdd4bde0cb9a98d429ca29d9c2eb0803ffcd902d5c4f686fa80"
+NEXT = 53
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -13,11 +15,17 @@ FITS = {
 }
 
 
-def read(path, expected):
+def read(path, expected, size=SIZE):
     v = list(map(int, Path(path).read_text().split()))
-    if len(v) != SIZE or identity(v) != expected:
+    if len(v) != size or identity(v) != expected:
         raise ValueError(f"unexpected model: {path}")
     return v
+
+
+def primary(slot, base):
+    if slot < NEXT:
+        return base
+    return read("models/dev595/s46.txt", S46, SIZE + 4)
 
 
 # Sparse fits on the 6 material or 27 non-PST base features, in model order.
@@ -149,4 +157,31 @@ def variants():
             for i, delta in enumerate(changes, W + 350):
                 v[i] += round(scale * delta)
             variant(f"{scale} {label}", v)
+
+    # 53–64. The main opponent is now S46. Keep R595 on the anchor set.
+    assert len(out) == NEXT
+    parent = primary(NEXT, base)
+    if parent != out[46][1]:
+        raise ValueError("S46 no longer matches the validation winner")
+    for suffix, opts in (
+        ([5, 3, 16, 1], {}),
+        ([5, 3, 16, 1], dict(drop=1)),
+        ([5, 3, 10, 1], dict(drop=1)),
+        ([5, 3, 16, 1], dict(lmp=0)),
+        ([5, 3, 7, 1], {}),
+        ([3, 3, 10, 1], {}),
+        ([5, 2, 10, 1], {}),
+        ([8, 3, 12, 1], {}),
+        ([5, 3, 10, 1], dict(history=76)),
+        ([5, 3, 10, 1], dict(killer=900)),
+    ):
+        settings = " ".join(f"{key}={value}" for key, value in opts.items())
+        variant(
+            f"S46 {suffix} {settings}".strip(), change(parent[:SIZE], **opts) + suffix
+        )
+    for i in (49, 51):
+        label, fitted = out[i]
+        v = parent.copy()
+        v[W + 350 : PRIOR] = fitted[W + 350 : PRIOR]
+        variant(f"S46 + {label}", v)
     return base, out
