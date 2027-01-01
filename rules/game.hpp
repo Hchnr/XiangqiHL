@@ -68,6 +68,8 @@ struct Position {
   static Position parse(std::string_view);
   std::string fen() const;
   bool attacked(Side victim) const;
+  // Check after a pseudo-legal move by turn, using the current in_check.
+  bool attacked_after(Move m, Side victim) const;
   std::vector<Move> legal(Side mover) const;
   // In quiet positions the search needs captures plus a legal-move witness.
   std::vector<Move> tactical(bool &has_legal) const;

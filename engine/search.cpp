@@ -210,7 +210,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   if (cut && f[IID] && d >= 3 && hint.from < 0)
     --d;
   std::array<bool, 90> threatened{};
-  if (f[Escape] && d > 0 && opt.ordering) {
+  if (moves.size() > 1 && f[Escape] && d > 0 && opt.ordering) {
     auto flipped = p;
     flipped.turn = other(p.turn);
     bool any_legal;
@@ -218,14 +218,14 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       if (value(p.piece[m.to]) > value(p.piece[m.from]))
         threatened[m.to] = true;
   }
-  if (tuned && opt.ordering) {
-    struct Ranked {
-      Move move;
-      int score;
-    };
-    std::vector<Ranked> ranked;
-    ranked.reserve(moves.size());
-    for (auto m : moves) {
+  if (tuned && opt.ordering && moves.size() > 1) {
+    // 2*(17 rook + 17 cannon + 8 horse + 4 elephant + 4 advisor)
+    // + 5*3 soldier + 4 general is an upper bound before blocking.
+    std::array<int, 119> scores;
+    if (moves.size() > scores.size())
+      throw std::logic_error("too many moves for a Xiangqi position");
+    for (size_t i = 0; i < moves.size(); ++i) {
+      Move m = moves[i];
       int merit;
       if (m == last)
         merit = 1000000;
@@ -249,22 +249,21 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
           merit += o[Killer];
         if (prev >= 0 && m == counters[prev])
           merit += o[Counter];
-        if (o[CheckOrder] && p.after(m).in_check)
-          merit += o[CheckOrder];
+        const bool central = f[CenterCheck] &&
+                             std::abs(m.to % 9 - p.king[1 - us] % 9) <= 1;
+        const bool root = f[RootCheck] && !ply;
+        if ((o[CheckOrder] || central || root) &&
+            p.attacked_after(m, other(p.turn)))
+          merit += o[CheckOrder] + 3200 * central + 4500 * root;
         if (f[DualKiller] && ply < int(second.size()) && second[ply] == m)
           merit += 950;
         if (f[Continuation] && prev >= 0)
           merit += sequence[us][prev][m.to];
         if (threatened[m.from])
           merit += 2600;
-        if (f[CenterCheck] && std::abs(m.to % 9 - p.king[1 - us] % 9) <= 1 &&
-            p.after(m).in_check)
-          merit += 3200;
         if (f[Passed] && (p.piece[m.from] | 32) == 'p' &&
             (us == Red ? m.to >= 45 : m.to < 45))
           merit += 1200;
-        if (f[RootCheck] && !ply && p.after(m).in_check)
-          merit += 4500;
         if (f[QuietSEE] && d > 0 &&
             (m == killers[std::min(ply, 511)] || merit > 0) &&
             exchange(p, m) < -130)
@@ -278,13 +277,17 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
             if (!stats.lines[i].pv.empty() && stats.lines[i].pv[0] == m)
               merit += 200000 - i * 15000;
       }
-      ranked.push_back({m, merit});
+      // Stable insertion: move only strictly worse choices to the right.
+      auto j = i;
+      while (j && scores[j - 1] < merit) {
+        scores[j] = scores[j - 1];
+        moves[j] = moves[j - 1];
+        --j;
+      }
+      scores[j] = merit;
+      moves[j] = m;
     }
-    std::stable_sort(ranked.begin(), ranked.end(),
-                     [](auto a, auto b) { return a.score > b.score; });
-    for (size_t j = 0; j < moves.size(); ++j)
-      moves[j] = ranked[j].move;
-  } else if (opt.ordering || hint.from >= 0) {
+  } else if (moves.size() > 1 && (opt.ordering || hint.from >= 0)) {
     auto merit = [&](Move m) {
       if (opt.ordering && m == last)
         return 1000000;

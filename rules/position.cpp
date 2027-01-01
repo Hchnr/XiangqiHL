@@ -1,5 +1,6 @@
 #include "game.hpp"
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cmath>
 #include <sstream>
@@ -75,8 +76,8 @@ bool exposes_general(const Position &p, Side mover, bool checked, Move m) {
   return b.attacked(mover);
 }
 
-template <bool captures = false>
-void generate(const Position &b, int from, std::vector<Move> &out) {
+template <bool captures = false, class Emit>
+void generate(const Position &b, int from, Emit emit) {
   int x = file(from), y = rank(from);
   Side us = color(b.piece[from]);
   auto add = [&](int f, int r) {
@@ -87,7 +88,7 @@ void generate(const Position &b, int from, std::vector<Move> &out) {
     if (captures && !p)
       return;
     if (!p || (color(p) != us && type(p) != 'K'))
-      out.push_back({from, dst});
+      emit(Move{from, dst});
   };
   char t = type(b.piece[from]);
   switch (t) {
@@ -96,10 +97,10 @@ void generate(const Position &b, int from, std::vector<Move> &out) {
     b.rays(from, [&](int first, int second, int space, int step) {
       if constexpr (!captures)
         for (int k = 1; k <= space; ++k)
-          out.push_back({from, from + step * k});
+          emit(Move{from, from + step * k});
       int to = t == 'C' ? second : first;
       if (to >= 0 && color(b.piece[to]) != us && type(b.piece[to]) != 'K')
-        out.push_back({from, to});
+        emit(Move{from, to});
     });
     break;
   case 'N':
@@ -131,6 +132,17 @@ void generate(const Position &b, int from, std::vector<Move> &out) {
     }
     break;
   }
+}
+
+template <bool captures>
+void generate_side(const Position &p, Side mover, std::vector<Move> &out) {
+  // Preserve square order, skipping empty files within each rank.
+  for (int y = 0; y < 10; ++y)
+    for (unsigned row = p.ranks[y]; row; row &= row - 1) {
+      int i = sq(std::countr_zero(row), y);
+      if (color(p.piece[i]) == mover)
+        generate<captures>(p, i, [&](Move m) { out.push_back(m); });
+    }
 }
 } // namespace
 
@@ -265,7 +277,7 @@ std::string Position::fen() const {
 // Inspect rays outwards from the general. A pinned enemy still controls its
 // geometric check squares. Legal recaptures for chase are tested separately.
 bool Position::attacked(Side victim) const {
-  const int x = file(king[victim]), y = rank(king[victim]);
+  const int y = rank(king[victim]);
   const int k = king[victim];
   const char offset = victim == Red ? 32 : 0;
   const char cannon = 'C' + offset, rook = 'R' + offset, soldier = 'P' + offset,
@@ -283,23 +295,34 @@ bool Position::attacked(Side victim) const {
   });
   if (check)
     return true;
-  for (const auto &[a, d] : horse) {
-    if (!on(x + a, y + d))
-      continue;
-    char p = piece[sq(x + a, y + d)];
-    if (type(p) == 'N' && color(p) != victim &&
-        !piece[sq(x + a - a / 2, y + d - d / 2)])
-      return true;
-  }
-  return false;
+  // Both possible horses beyond a diagonal neighbour share its leg.
+  // A general stays in the palace, so its file always has room for ±2.
+  const char knight = 'N' + offset;
+  auto from_rank = [&](int stride, bool deep) {
+    for (int f : {-1, 1}) {
+      int leg = k + stride + f;
+      if (!piece[leg] && (piece[leg + f] == knight ||
+                         (deep && piece[leg + stride] == knight)))
+        return true;
+    }
+    return false;
+  };
+  return (y > 0 && from_rank(-9, y >= 2)) ||
+         (y < 9 && from_rank(9, y <= 7));
+}
+
+bool Position::attacked_after(Move m, Side victim) const {
+  if (victim == turn)
+    return exposes_general(*this, victim, in_check, m);
+  auto b = *this;
+  relocate(b, m);
+  return b.attacked(victim);
 }
 
 std::vector<Move> Position::legal(Side mover) const {
   std::vector<Move> moves;
   moves.reserve(64);
-  for (int i = 0; i < 90; ++i)
-    if (piece[i] && color(piece[i]) == mover)
-      generate(*this, i, moves);
+  generate_side<false>(*this, mover, moves);
   // Chase analysis also calls legal() for the other side and on temporary
   // boards changed by relocate(), which does not maintain in_check.
   const bool checked = attacked(mover);
@@ -310,16 +333,16 @@ std::vector<Move> Position::legal(Side mover) const {
 }
 
 bool Position::has_legal() const {
-  std::vector<Move> tmp;
-  tmp.reserve(18);
+  bool found = false;
   for (int i = 0; i < 90; ++i) {
     if (!piece[i] || color(piece[i]) != turn)
       continue;
-    tmp.clear();
-    generate(*this, i, tmp);
-    for (auto m : tmp)
-      if (!exposes_general(*this, turn, in_check, m))
-        return true;
+    generate(*this, i, [&](Move m) {
+      if (!found && !exposes_general(*this, turn, in_check, m))
+        found = true;
+    });
+    if (found)
+      return true;
   }
   return false;
 }
@@ -327,9 +350,7 @@ bool Position::has_legal() const {
 std::vector<Move> Position::tactical(bool &has_legal) const {
   std::vector<Move> moves;
   moves.reserve(12);
-  for (int i = 0; i < 90; ++i)
-    if (piece[i] && color(piece[i]) == turn)
-      generate<true>(*this, i, moves);
+  generate_side<true>(*this, turn, moves);
   // Escape ordering flips the turn on a legal position. The nonmoving
   // general is safe, so a stale true flag only forces the full check.
   std::erase_if(moves, [&](Move m) {
