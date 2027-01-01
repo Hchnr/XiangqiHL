@@ -1,0 +1,48 @@
+import unittest
+
+from importlib.util import find_spec
+
+if find_spec("numpy") is None:
+    raise unittest.SkipTest("requires requirements-learn.txt for training tests")
+
+import numpy as np
+
+from tune.pooled import features, rank_metrics, subset
+
+
+class PooledTest(unittest.TestCase):
+    def test_uniform_ties(self):
+        values = rank_metrics(
+            np.zeros(10), np.array([3, 7]), np.array([0, 3]), np.array([-1, 4])
+        )
+        self.assertAlmostEqual(values["top5"], (1 + 5 / 7) / 2)
+        self.assertEqual(values["disagreements"], 1)
+        self.assertEqual(values["vs_fast"], 0.5)
+
+    def test_rank_against_competitor(self):
+        values = rank_metrics(
+            np.array([2, 3, 2, 3, 4, 3, 1, 1, 0]),
+            np.array([7, 2]),
+            np.array([0, 7]),
+            np.array([3, 1]),
+        )
+        self.assertEqual(values["top5"], 0.75)
+        self.assertEqual(values["disagreements"], 2)
+        self.assertEqual(values["vs_fast"], 0.5)
+
+    def test_grouped_rows(self):
+        m = np.array([(0, 3, 2), (8, 2, -1), (6, 4, 1), (0, 3, 1), (17, 2, 1)])
+        x = np.arange(14 * 3).reshape(-1, 3)
+        counts, start, rival, choices = subset(m, x, m[:, 0] % 8 != 0)
+        np.testing.assert_array_equal(counts, [4, 2])
+        np.testing.assert_array_equal(start, [0, 4])
+        np.testing.assert_array_equal(rival, [1, 1])
+        np.testing.assert_array_equal(choices, np.concatenate([x[5:9], x[12:14]]))
+
+    def test_reflection(self):
+        self.assertEqual(features("N", "b0c2"), features("n", "h9g7"))
+        self.assertEqual(features("N", "b0c2"), features("N", "h0g2"))
+
+
+if __name__ == "__main__":
+    unittest.main()
