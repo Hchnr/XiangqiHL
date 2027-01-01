@@ -85,6 +85,16 @@ constexpr int v7size = v6size + ExperimentSize;
 // Optional v8 suffix. Zero keeps the v7 search.
 enum Selectivity { CaptureReduction, QuietCount, SelectivitySize };
 constexpr int v8size = v7size + SelectivitySize;
+// Optional v9 quiet move context. Two 98-bin safety tables, then 343
+// attack and 49 support bins, all conditioned on the moving piece type.
+constexpr int safety_bins = 196, context_bins = 588;
+constexpr int v9size = v8size + context_bins;
+struct QuietMap {
+  std::array<uint8_t, 90> friends, enemy;
+  void prepare(const Position &);
+  std::array<int, 2> safety(const Position &, Move) const;
+};
+std::array<int, 2> contacts(const Position &, Move);
 struct Model {
   bool enabled = false;
   std::array<int, Options> opt{};
@@ -97,6 +107,8 @@ struct Model {
   std::array<int, TuningSize> tuning{};
   std::array<int, ExperimentSize> experiment{};
   std::array<int, SelectivitySize> selectivity{};
+  std::array<int, context_bins> context{};
+  bool safety_order = false, contact_order = false;
   int active = 0;
   bool directional = false;
   void set(const std::vector<int> &);
