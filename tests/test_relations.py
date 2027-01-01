@@ -6,7 +6,7 @@ from tests.vectors import PERFT
 import xq_native as xq
 from hl.layout import EXTRA, SIZE, initial, V4
 from hl.samples import BASE
-from learn.model import engine
+from learn.model import O, engine
 
 
 class Relations(unittest.TestCase):
@@ -70,6 +70,27 @@ class Relations(unittest.TestCase):
                             i = row * 7 + "RNCPABK".index(target)
                             expected[i] += 1 if side else -1
                 self.assertEqual(xq.relations(g)[546:588], expected)
+                if g.verdict()[0] != "*":
+                    break
+                g.push(rng.choice(g.legal()))
+
+    def test_control_with_mobility_options(self):
+        # Raw relations always trace control independently of the base terms.
+        rng = random.Random(91583)
+        weights = [rng.randint(-20, 20) for _ in range(640)]
+        v = initial()
+        v[EXTRA : EXTRA + 640] = weights
+        for fen in PERFT:
+            g = xq.Game(fen)
+            for _ in range(32):
+                dot = sum(x * y for x, y in zip(xq.relations(g), weights, strict=True))
+                sign = 1 if g.fen().split()[1] == "w" else -1
+                for mobility, tactical in [(0, 1), (1, 0), (1, 1)]:
+                    v[O["mobility"]], v[O["tactical"]] = mobility, tactical
+                    self.assertEqual(
+                        xq.model_score(g, v),
+                        xq.model_score(g, v[:V4]) + sign * dot,
+                    )
                 if g.verdict()[0] != "*":
                     break
                 g.push(rng.choice(g.legal()))
