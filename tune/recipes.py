@@ -184,4 +184,11 @@ def variants():
         v = parent.copy()
         v[W + 350 : PRIOR] = fitted[W + 350 : PRIOR]
         variant(f"S46 + {label}", v)
+
+    # 65–67. Separate destination scores from the rest of the learned ordering.
+    dest = parent.copy()
+    dest[PRIOR:V4] = [round(0.75 * w) for w in dest[PRIOR:V4]]
+    variant("S46 destination x 0.75", dest)
+    variant("S46 penalty=0", change(parent, penalty=0))
+    variant("S46 counter=600", change(parent, counter=600))
     return base, out

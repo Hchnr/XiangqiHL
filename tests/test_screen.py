@@ -98,6 +98,24 @@ class FixedOpponent(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 replay_pair((task, dict(games=[g, {**g, key: val}])))
 
+    def test_isolated_ordering_changes(self):
+        from hl.layout import METHODS, PRIOR, V4
+        from learn.model import O
+
+        _, trials = variants()
+        parent = trials[46][1]
+        dest = trials[65][1]
+        self.assertEqual(dest[:PRIOR], parent[:PRIOR])
+        self.assertEqual(dest[PRIOR:V4], [round(0.75 * x) for x in parent[PRIOR:V4]])
+        self.assertEqual(dest[V4:], parent[V4:])
+        for i, offset, value in (
+            (66, V4 + METHODS.index("penalty"), 0),
+            (67, O["counter"], 600),
+        ):
+            trial = parent.copy()
+            trial[offset] = value
+            self.assertEqual(trials[i][1], trial)
+
     def test_slots(self):
         p = pools()
         a, b = [jobs(p, i, "trial", "base") for i in (0, 1)]
