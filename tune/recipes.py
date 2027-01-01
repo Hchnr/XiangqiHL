@@ -1,0 +1,109 @@
+"""Fixed R595 challengers. Slot numbers determine the opening families forever."""
+
+from pathlib import Path
+
+from hl.layout import METHODS, PRIOR, SIZE, SOURCE, V4
+from learn.model import O, identity
+
+PARENT = "d32a5bdf726fb3a1c811e92e09b0f65bee5458113d0f0bda7e7bc6a3c6d28fa3"
+FITS = {
+    "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
+    "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
+    "contrast": "5a3a209aaf4b6d8d5e53be02fd9872f27153af611414d597006119ce7053ee43",
+}
+
+
+def read(path, expected):
+    v = list(map(int, Path(path).read_text().split()))
+    if len(v) != SIZE or identity(v) != expected:
+        raise ValueError(f"unexpected model: {path}")
+    return v
+
+
+def variants():
+    base = read("models/hl600/selected.txt", PARENT)
+    learned = {k: read(f"models/dev595/{k}.txt", sha) for k, sha in FITS.items()}
+    out = []
+
+    def variant(label, v):
+        out.append((label, v))
+
+    def change(v, **options):
+        v = v.copy()
+        for k, value in options.items():
+            v[O[k] if k in O else V4 + METHODS.index(k)] = value
+        return v
+
+    # 00–11. Revisit numeric controls that binary switch schedules cannot reach.
+    for options in (
+        dict(pvs=1),
+        dict(position=6),
+        dict(counter=1400),
+        dict(pvs=1, iid=0),
+        dict(position=2),
+        dict(pvs=1, protectpv=1),
+        dict(position=12),
+        dict(check=1700),
+        dict(lmr=2, late=3),
+        dict(qdepth=6),
+        dict(history=130),
+        dict(position=4, check=700),
+    ):
+        variant(
+            " ".join(f"{k}={x}" for k, x in options.items()), change(base, **options)
+        )
+
+    # 12–20. Only mix the learned quiet-move terms. Keep the policy switch on.
+    for k, v in learned.items():
+        variant(k, v)
+    for a, b in ((0.25, 0), (0.5, 0), (1.5, 0), (0.5, 0.5), (0.75, 0.25), (0, 0.4)):
+        v = learned["order"].copy()
+        for i in (*range(PRIOR, V4), *range(SOURCE, SIZE)):
+            v[i] = round(a * learned["order"][i] + b * learned["contrast"][i])
+        variant(f"{a} order + {b} contrast", v)
+
+    # 21–28. One binary switch per independent trial.
+    for k in (
+        "qlimit",
+        "qrecap",
+        "retake",
+        "penalty",
+        "quietsee",
+        "improve",
+        "razor",
+        "iid",
+    ):
+        setting = 1 - base[V4 + METHODS.index(k)]
+        variant(f"{k}={setting}", change(base, **{k: setting}))
+
+    # 29–38. RootLate, RootDepth, QuietTail, QCount in the v6 suffix.
+    for suffix in (
+        [5, 3, 0, 0],
+        [8, 2, 0, 0],
+        [0, 0, 10, 0],
+        [0, 0, 0, 1],
+        [3, 2, 0, 0],
+        [0, 0, 5, 0],
+        [5, 3, 10, 0],
+        [0, 0, 16, 0],
+        [12, 3, 0, 0],
+        [5, 2, 8, 1],
+    ):
+        variant(f"v6 {suffix}", base + suffix)
+
+    # 39–48. Test ordering before making quiet reductions more selective.
+    for ix, suffix in (
+        (13, [0, 0, 10, 0]),
+        (14, [0, 0, 10, 0]),
+        (16, [0, 0, 10, 1]),
+        (13, [5, 3, 0, 0]),
+        (14, [5, 3, 0, 0]),
+        (13, [0, 0, 0, 1]),
+        (14, [0, 0, 0, 1]),
+        (13, [5, 3, 10, 1]),
+        (14, [5, 3, 10, 1]),
+        (16, [8, 3, 12, 1]),
+    ):
+        label, v = out[ix]
+        variant(f"{label} v6 {suffix}", v + suffix)
+    return base, out
