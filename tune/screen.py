@@ -20,6 +20,8 @@ from learn.run import save
 from tune.openings import (
     FOLLOWUP_SHA,
     FOLLOWUP_SIZES,
+    FORCING_SHA,
+    FORCING_SIZES,
     FRONTIER_SHA,
     FRONTIER_SIZES,
     PROBE_SHA,
@@ -29,11 +31,13 @@ from tune.openings import (
 )
 from tune.recipes import (
     FOLLOWUPS,
+    FORCING,
     FRONTIER,
     NEXT,
     PARENT,
     PROBES,
     followup_variants,
+    forcing_variants,
     frontier_variants,
     parent_sha,
     primary,
@@ -55,6 +59,7 @@ SERIES = {
     "probes": Series(PROBES, PROBE_SHA, PROBE_SIZES, probe_variants),
     "followups": Series(FOLLOWUPS, FOLLOWUP_SHA, FOLLOWUP_SIZES, followup_variants),
     "frontier": Series(FRONTIER, FRONTIER_SHA, FRONTIER_SIZES, frontier_variants),
+    "forcing": Series(FORCING, FORCING_SHA, FORCING_SIZES, forcing_variants),
 }
 
 

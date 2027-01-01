@@ -12,7 +12,6 @@ from tune import challenge, retest, screen
 from tune.openings import FOLLOWUP_SHA, FOLLOWUP_SIZES, PROBE_SHA, SHA
 from tune.recipes import (
     FOLLOWUPS,
-    FRONTIER,
     PARENT,
     S46,
     S70,
@@ -77,7 +76,12 @@ class Followups(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 screen.run(None, None, slots, False)
         with self.assertRaisesRegex(ValueError, "unknown candidate"):
-            screen.run(None, None, [FRONTIER.stop], False)
+            screen.run(
+                None,
+                None,
+                [max(spec.slots.stop for spec in screen.SERIES.values())],
+                False,
+            )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = root / "pools.json"
