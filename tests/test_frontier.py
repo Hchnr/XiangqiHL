@@ -19,6 +19,7 @@ from tune.recipes import (
     HORIZON,
     PAIRED,
     PARENT,
+    PHASE,
     S70,
     S156,
     SCALE,
@@ -39,10 +40,31 @@ class Frontier(unittest.TestCase):
                 key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 + 75 + 175 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), PAIRED.stop)
+        self.assertEqual(len(seen), PHASE.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_phase_candidates(self):
+        spec = screen.SERIES["phase"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(PHASE))
+        self.assertEqual(retest.slate("phase"), (PHASE, (0, 4)))
+        self.assertEqual(sum(spec.sizes.values()), 1664)
+        control = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        half_scale = screen.scale_variants()[1][158][1]
+        table = models[181][1][-175:]
+        for i, k in zip(PHASE, (1, 0.5, 0.25, 0.75, 1, 0.5, 1, 0.5), strict=True):
+            model = models[i][1]
+            self.assertEqual(screen.primary(i, base), control)
+            self.assertEqual(screen.parent_sha(i), S156)
+            self.assertEqual(model[:-175], half_scale if i >= 187 else control + [0] * 75)
+            for j, value in enumerate(model[-175:]):
+                sparse = j // 35 <= 2 and j // 7 % 5 <= 2
+                keep = i not in (185, 186) or sparse
+                self.assertEqual(value, round(k * table[j]) if keep else 0)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [180, 181], False)
 
     def test_paired_candidates(self):
         from hl.layout import EXTRA, PRIOR, SOURCE, W
