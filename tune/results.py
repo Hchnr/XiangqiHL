@@ -32,9 +32,9 @@ def results(path):
         if len(group) != (64 if stage == "smoke" else 256):
             raise ValueError(f"incomplete group {key}")
         seeds, pieces, red, black = zip(*group)
-        # The two external groups must have identical openings in the same
+        # All external groups must have identical openings in the same
         # order. Count them once when checking the other pool boundaries.
-        if stage != "target" or player != "R595":
+        if stage != "target" or player == "S46":
             if len(set(seeds)) != len(group) or seen.intersection(seeds):
                 raise ValueError("duplicate opening")
             seen.update(seeds)
@@ -57,15 +57,17 @@ def results(path):
             lo, lower, hi = resample(values, pieces, (0.025, 0.05, 0.975))
             report.update(lower95=lower, ci95=[lo, hi])
     if external:
-        if (
-            set(external) != {"S46", "R595"}
-            or external["S46"][:2] != external["R595"][:2]
-        ):
+        if set(external) not in ({"S46", "R595"}, {"S46", "R595", "S70"}):
             raise ValueError("unpaired external results")
-        _, pieces, values = external["S46"]
-        reports["target", "S46", "R595"] = paired_diff(
-            values, external["R595"][2], pieces
-        )
+        for player, opponent in (("S46", "R595"), ("S70", "S46"), ("S70", "R595")):
+            if player not in external:
+                continue
+            if external[player][:2] != external[opponent][:2]:
+                raise ValueError("unpaired external results")
+            _, pieces, values = external[player]
+            reports["target", player, opponent] = paired_diff(
+                values, external[opponent][2], pieces
+            )
     return reports
 
 
