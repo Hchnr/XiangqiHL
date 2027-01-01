@@ -19,10 +19,12 @@ from learn.run import save
 from tools.confirm600 import (
     BUILD_SHA,
     CLOCK,
+    NODES as MATCH_NODES,
     model_bytes,
     pieces_of,
     play,
     resample,
+    start_engine,
     write_once,
 )
 from tune.openings import SHA, SIZES
@@ -34,6 +36,8 @@ ROLES = ["Trial", "R595"]
 
 
 def connect(stack, role, cpu, mib, commands):
+    if role == "pika":
+        return start_engine(stack, role, cpu, mib, commands)
     argv = ["taskset", "-c", str(cpu), *commands[role]]
     u = stack.enter_context(UCI(argv, timeout=45))
     expected = "XiangqiHL HL v0.0.6" if role == "Trial" else "XiangqiHL HL v0.0.5"
@@ -75,36 +79,48 @@ def select(root, pools):
     return winner, recipes[winner][1], reports
 
 
-def verify(op, key, games):
+def verify(op, key, games, *, roles=ROLES, mode="timed"):
     if [g["color"] for g in games] != ["w", "b"]:
         raise ValueError("incomplete swapped pair")
     for i, g in enumerate(games):
         if (
-            g["engine_ids"] != ROLES[:: 1 if i == 0 else -1]
+            g["engine_ids"] != roles[:: 1 if i == 0 else -1]
             or g["pair_id"] != key
             or g["family_id"] != op["family_id"]
             or g["seed"] != op["seed"]
             or g["moves"][: g["prefix"]] != op["moves"]
-            or g["clock"] != list(CLOCK)
+            or g["clock"] != (list(CLOCK) if mode == "timed" else [0, 0])
         ):
             raise ValueError(f"bad game header {key}")
         check(g)
+        if mode != "timed":
+            for ply, t in enumerate(g["trace"], g["prefix"]):
+                external = g["engine_ids"][ply % 2] == "pika"
+                budget = int(mode) if external else MATCH_NODES
+                if t["go"] != f"go nodes {budget}":
+                    raise ValueError("wrong UCI node command")
+                # The external engine may overrun a small node limit.
+                if not external and not (
+                    0 < t["nodes"] <= budget
+                    and (t["nodes"] == budget or t["depth"] == 64)
+                ):
+                    raise ValueError("unexpected node count")
     return dict(family=op["family_id"], games=games)
 
 
-def work(task):
+def work(task, *, roles=ROLES, mode="timed"):
     op, key, directory, commands = task
     path = directory / f"{key}.gz"
     if not path.exists():
         colors = "wb" if op["seed"] % 2 else "bw"
         games = [
-            play(op, key, color, "timed", batch.cores, ROLES, commands, connect=connect)
+            play(op, key, color, mode, batch.cores, roles, commands, connect=connect)
             for color in colors
         ]
         games.sort(key=lambda g: g["color"] != "w")
         save(path, gzip.compress(encoded(games), compresslevel=2, mtime=0))
     games = json.loads(gzip.decompress(path.read_bytes()))
-    pair = verify(op, key, games)
+    pair = verify(op, key, games, roles=roles, mode=mode)
     return pair, digest(path)
 
 
