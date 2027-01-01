@@ -16,7 +16,8 @@ FORCING = range(112, 120)
 HORIZON = range(120, 121)
 CONTEXT = range(121, 137)
 BALANCE = range(137, 145)
-S70_SLOTS = range(FOLLOWUPS.start, BALANCE.stop)
+WINDOW = range(145, 157)
+S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -418,3 +419,28 @@ def balance_variants():
         model = add_table(previous[slot][1], 0.5)
         out.append((f"S{slot} balance x 0.5", model))
     return base, dict(zip(BALANCE, out, strict=True))
+
+
+def window_variants():
+    """Cross root probes and fork checks on four fixed S70 profiles."""
+    base, context = context_variants()
+    _, balance = balance_variants()
+    profiles = (
+        ("S70", primary(WINDOW.start, base)),
+        ("S135", context[135][1]),
+        ("S134", context[134][1]),
+        ("S142", balance[142][1]),
+    )
+    out = []
+    for label, source in profiles:
+        for root, fork in ((True, False), (False, True), (True, True)):
+            v = source.copy()
+            changes = [label]
+            if root:
+                v += [0] * (SIZE + 8 + 588 + 225 - len(v)) + [1]
+                changes.append("root_pvs=1")
+            if fork:
+                v[SIZE + 4] = 12
+                changes.append("mate_probe=12")
+            out.append((" ".join(changes), v))
+    return base, dict(zip(WINDOW, out, strict=True))

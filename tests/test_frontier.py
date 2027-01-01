@@ -18,6 +18,7 @@ from tune.recipes import (
     HORIZON,
     PARENT,
     S70,
+    WINDOW,
     frontier_variants,
     read,
 )
@@ -25,19 +26,39 @@ from tune.recipes import (
 
 class Frontier(unittest.TestCase):
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v10 is a no-op. Reject such duplicates.
+        # Padding older model formats to v11 is a no-op. Reject such duplicates.
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                key = identity(v + [0] * (SIZE + 8 + 588 + 225 - len(v)))
+                key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), BALANCE.stop)
+        self.assertEqual(len(seen), WINDOW.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_window_candidates(self):
+        spec = screen.SERIES["window"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(WINDOW))
+        self.assertEqual(retest.slate("window"), (WINDOW, (0, 4, 8)))
+        self.assertEqual(sum(spec.sizes.values()), 2240)
+        control = read("models/dev595/s70.txt", S70, SIZE + 6)
+        earlier = screen.context_variants()[1] | screen.balance_variants()[1]
+        for i, source in zip((145, 148, 151, 154), (70, 135, 134, 142), strict=True):
+            old = control if source == 70 else earlier[source][1]
+            root, fork, both = (models[j][1] for j in range(i, i + 3))
+            self.assertEqual(root[:len(old)], old)
+            self.assertEqual(root[len(old):], [0] * (SIZE + 8 + 588 + 225 - len(old)) + [1])
+            self.assertEqual(fork, old[:SIZE + 4] + [12] + old[SIZE + 5:])
+            self.assertEqual(both, root[:SIZE + 4] + [12] + root[SIZE + 5:])
+        for slot in WINDOW:
+            self.assertEqual(screen.primary(slot, base), control)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [144, 145], False)
 
     def test_balance_candidates(self):
         spec = screen.SERIES["balance"]

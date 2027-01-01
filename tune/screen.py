@@ -34,6 +34,8 @@ from tune.openings import (
     PROBE_SIZES,
     SHA,
     SIZES,
+    WINDOW_SHA,
+    WINDOW_SIZES,
 )
 from tune.recipes import (
     BALANCE,
@@ -45,6 +47,7 @@ from tune.recipes import (
     NEXT,
     PARENT,
     PROBES,
+    WINDOW,
     balance_variants,
     context_variants,
     followup_variants,
@@ -55,6 +58,7 @@ from tune.recipes import (
     primary,
     probe_variants,
     variants,
+    window_variants,
 )
 
 
@@ -75,6 +79,7 @@ SERIES = {
     "horizon": Series(HORIZON, HORIZON_SHA, HORIZON_SIZES, horizon_variants),
     "context": Series(CONTEXT, CONTEXT_SHA, CONTEXT_SIZES, context_variants),
     "balance": Series(BALANCE, BALANCE_SHA, BALANCE_SIZES, balance_variants),
+    "window": Series(WINDOW, WINDOW_SHA, WINDOW_SIZES, window_variants),
 }
 
 
