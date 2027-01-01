@@ -14,7 +14,8 @@ from bench.archive import digest, durable, encoded
 from hl.layout import DIRECTION, EXTRA, PRIOR, SIZE, SOURCE, V4, W
 from learn.model import O, engine, identity
 
-PARENT = "d32a5bdf726fb3a1c811e92e09b0f65bee5458113d0f0bda7e7bc6a3c6d28fa3"
+from tune.recipes import PARENT
+
 SEASONS = (300, 400, 500, 600)
 
 

@@ -2,7 +2,8 @@ import unittest
 
 from learn.model import engine, identity
 from tune.recipes import PARENT, variants
-from tune.screen import jobs, summarize
+from tune.screen import jobs, summarize, verify_record
+from tune.retest import BLOCKS, COUNT
 
 
 def pools():
@@ -44,6 +45,16 @@ class FixedOpponent(unittest.TestCase):
         with self.assertRaises(ValueError):
             jobs(p, 0, [], [])
 
+    def test_retest_blocks_are_reserved(self):
+        _, recipes = variants()
+        occupied = set(range(len(recipes) * 64))
+        for slot, block in BLOCKS.items():
+            self.assertLess(slot, len(recipes))
+            interval = range(block * 64, block * 64 + COUNT)
+            self.assertLessEqual(interval.stop, 6400)
+            self.assertTrue(occupied.isdisjoint(interval))
+            occupied.update(interval)
+
     def test_score_and_pair_checks(self):
         tasks = jobs(pools(), 0, [], [])
         pairs = [
@@ -58,6 +69,18 @@ class FixedOpponent(unittest.TestCase):
             for op, _, _, role in tasks
         ]
         self.assertTrue(summarize(tasks, pairs)["passed"])
+        data = dict(i=0, model=identity([]), pairs=pairs, **summarize(tasks, pairs))
+        self.assertTrue(verify_record(data, 0, tasks)["passed"])
+        for k, value in (
+            ("i", 2),
+            ("model", "other"),
+            ("passed", False),
+            ("screen", {}),
+            ("nodes", 3000),
+            ("pools", "changed"),
+        ):
+            with self.subTest(field=k), self.assertRaises(ValueError):
+                verify_record({**data, k: value}, 0, tasks)
         for p in pairs[64:]:
             p["games"][0]["result"] = "0-1"
             p["games"][1]["result"] = "1-0"

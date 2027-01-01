@@ -32,12 +32,30 @@ def jobs(pools, slot, candidate, base):
 
 
 def summarize(tasks, pairs):
+    if len(tasks) != 80:
+        raise ValueError("expected 64 screen and 16 anchor pairs")
     for (op, _, _, role), p in zip(tasks, pairs, strict=True):
         if p["family"] != op["family_id"] or p["role"] != role or len(p["games"]) != 2:
             raise ValueError("wrong opening, role or pair size")
     p, a = aggregate(pairs[:64]), aggregate(pairs[64:])
     passed = bool(p["different"] and p["score"] >= 0.546875 and a["score"] >= 0.4375)
     return dict(screen=p, anchor=a, passed=passed)
+
+
+def verify_record(data, slot, tasks):
+    scores = summarize(tasks, data["pairs"])
+    expected = dict(i=slot, model=identity(tasks[0][1]), **scores)
+    # The initial development run predates the combined CLI. Replaying its
+    # moves verifies the search budget even when the header omits it.
+    for k in ("i", "model", "screen", "anchor"):
+        if data[k] != expected[k]:
+            raise ValueError(f"mismatched {k} for experiment {slot}")
+    for k, value in dict(
+        parent=PARENT, pools=SHA, nodes=NODES, passed=scores["passed"], v=tasks[0][1]
+    ).items():
+        if k in data and data[k] != value:
+            raise ValueError(f"mismatched {k} for experiment {slot}")
+    return scores
 
 
 def run(root, pool, slots, audit):
@@ -55,13 +73,7 @@ def run(root, pool, slots, audit):
         if audit:
             data = json.loads(gzip.decompress(path.read_bytes()))
             pairs = data["pairs"]
-            scores = summarize(tasks, pairs)
-            if (
-                data["model"] != identity(v)
-                or data["i"] != i
-                or any(data[k] != scores[k] for k in ("screen", "anchor"))
-            ):
-                raise ValueError(f"mismatched experiment {i}")
+            scores = verify_record(data, i, tasks)
             counts = pool.map(
                 verify_pair, list(zip(tasks, pairs, strict=True)), chunksize=1
             )
