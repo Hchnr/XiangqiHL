@@ -9,6 +9,8 @@
 namespace xq {
 namespace {
 struct Finished {};
+// A static score is valid only after the full placement compares equal.
+constexpr size_t eval_slots = 16384;
 constexpr int value(char c) {
   switch (c | 32) {
   case 'r':
@@ -97,7 +99,7 @@ int evaluate(const Position &p) {
 Search::Search(int mib) {
   if (mib < 1 || mib > 256)
     throw std::invalid_argument("hash size");
-  eval_cache.resize(4096);
+  eval_cache.resize(eval_slots);
   table.resize((mib * 1024 * 1024) / sizeof(Entry));
 }
 void Search::clear() {
@@ -113,7 +115,7 @@ void Search::clear() {
 int Search::static_eval(const Position &p) {
   if (!model.enabled)
     return evaluate(p);
-  auto &slot = eval_cache[p.placement % eval_cache.size()];
+  auto &slot = eval_cache[p.placement % eval_slots];
   if (slot.board != p.piece) {
     slot.board = p.piece;
     int s = model.score(p);
