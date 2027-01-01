@@ -64,6 +64,10 @@ enum Method {
 constexpr int v5size = v4size + Methods + relations + squares + direction_bins;
 // Optional v6 search parameters. Zero preserves the v5 search in each case.
 enum Tuning { RootLate, RootDepth, QuietTail, QCount, TuningSize };
+constexpr int v6size = v5size + TuningSize;
+// Optional v7 suffix. Older models never enable either experiment.
+enum Experiment { MateProbe, SearchedPenalty, ExperimentSize };
+constexpr int v7size = v6size + ExperimentSize;
 struct Model {
   bool enabled = false;
   std::array<int, Options> opt{};
@@ -74,6 +78,7 @@ struct Model {
   std::array<int, squares> source{};
   std::array<int, direction_bins> directions{};
   std::array<int, TuningSize> tuning{};
+  std::array<int, ExperimentSize> experiment{};
   int active = 0;
   bool directional = false;
   void set(const std::vector<int> &);

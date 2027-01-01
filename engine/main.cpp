@@ -29,7 +29,8 @@ int main(int argc, char **argv) {
                           ? "B0 v0.0.3"
                           : profile.size() == v4size ? "HL v0.0.4"
                           : profile.size() == v5size ? "HL v0.0.5"
-                                                     : "HL v0.0.6")
+                          : profile.size() == v6size ? "HL v0.0.6"
+                                                     : "HL v0.0.7")
                   << "\nid author XiangqiHL\n"
                      "option name Hash type spin default 1 min 1 max 256\n"
                      "option name MultiPV type spin default 1 min 1 max 128\n"

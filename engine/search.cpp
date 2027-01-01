@@ -148,12 +148,22 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   bool any = false;
   bool stop_quiet =
       quiet && (!q || stand >= beta || d <= -(tuned ? o[QDepth] : 4));
+  const int probe = model.experiment[MateProbe];
+  // Test the incoming window before stand pat raises alpha. Mode 3 also
+  // covers null windows, including the qsearch entered by razoring.
+  const bool probe_leaf = d == 0 && quiet && !stop_quiet &&
+                          (probe == 3 || ((probe == 2 || probe == 4) &&
+                                          beta > alpha + 1));
   std::vector<Move> moves;
   if (stop_quiet)
     any = p.has_legal();
-  else
-    moves = quiet ? p.tactical(any) : g.legal();
-  auto v = g.adjudicate(quiet ? any : !moves.empty());
+  else if (quiet && !probe_leaf)
+    moves = p.tactical(any);
+  else {
+    moves = g.legal();
+    any = !moves.empty();
+  }
+  auto v = g.adjudicate(any);
   if (v.result != "*") {
     if (v.result == "1/2-1/2")
       return 0;
@@ -168,6 +178,27 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     return stand;
   if (d <= 0 && !q)
     return static_eval(p);
+  auto quiet_mate = [&] {
+    for (auto m : moves) {
+      if (p.piece[m.to] || !p.attacked_after(m, other(p.turn)))
+        continue;
+      // Checkmate takes precedence over repetition and the quiet clock.
+      // Debit one terminal qnode only for a verified mate, before exposing
+      // its PV. Failed geometric probes do not consume search nodes.
+      if (!p.after(m).has_legal()) {
+        visit(true);
+        pv.push_back(m);
+        return true;
+      }
+    }
+    return false;
+  };
+  if (probe_leaf) {
+    if (quiet_mate())
+      return win - ply - 1;
+    // Preserve the capture order and indices used by the ordinary qsearch.
+    std::erase_if(moves, [&](Move m) { return !p.piece[m.to]; });
+  }
   int best = -infinity;
   if (q && !p.in_check) {
     best = stand;
@@ -204,8 +235,13 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     if (cut && d <= 3 && f[Reverse] && estimate >= beta + 125 * d &&
         p.attackers > 3)
       return estimate;
-    if (cut && d <= 2 && f[Razor] && opt.qsearch && estimate + 300 * d < alpha)
+    if (cut && d <= 2 && f[Razor] && opt.qsearch && estimate + 300 * d < alpha) {
+      // The legal list is already available. Mode 4 also probes open-window
+      // leaves, so the null-window fallback below will not probe twice.
+      if ((probe == 1 || probe == 4) && quiet_mate())
+        return win - ply - 1;
       return solve(g, 0, ply, alpha, beta, pv, false, 0);
+    }
   }
   bool improving = ply >= 2 && ply < int(static_path.size()) &&
                    estimate > static_path[ply - 2];
@@ -304,6 +340,9 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   }
   std::vector<Move> child;
   int index = 0, captures_searched = 0;
+  const bool track_quiets = model.experiment[SearchedPenalty] && f[Penalty] &&
+                            d > 0 && ply > 0 && opt.prune;
+  int quiet_count = 0;
   const bool unique = moves.size() == 1;
   for (auto m : moves) {
     const auto before = stats.nodes;
@@ -422,14 +461,16 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
           if (f[DualKiller] && ply < int(killers.size()) &&
               !(m == killers[ply]))
             second[ply] = killers[ply];
-          if (f[Penalty])
-            for (int j = 0; j < index - 1; ++j) {
+          if (f[Penalty]) {
+            const int end = track_quiets ? quiet_count : index - 1;
+            for (int j = 0; j < end; ++j) {
               auto n = moves[j];
               if (!g.position().piece[n.to]) {
                 auto &h = history[us][n.from][n.to];
                 h -= std::min(1000, 20 * d * d) * (h + 6000) / 6000;
               }
             }
+          }
           if (ply < int(killers.size()))
             killers[ply] = m;
           if (prev >= 0)
@@ -443,6 +484,10 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
         break;
       }
     }
+    // Reuse only the consumed prefix: skipped moves continued above, and a
+    // cutoff already broke out. Keep index unchanged for LMP and reductions.
+    if (track_quiets && !victim)
+      moves[quiet_count++] = m;
   }
   if (use_table && !pv.empty())
     table[k % table.size()] = {k, pv.front()};
