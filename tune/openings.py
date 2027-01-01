@@ -66,14 +66,43 @@ EXCLUDED = {
 }
 
 
-def rebuild(pool):
-    todo = [name for name, n in SIZES.items() for _ in range(n)]
-    random.Random(START).shuffle(todo)
-    groups = {name: [] for name in SIZES}
+# S68–83 have their own pilot, retest and clock splits. These draws also
+# exclude every canonical prefix in the original 9,280-family development pool.
+PROBE_START = 147532001
+PROBE_SIZES = dict(screen=1024, anchor=256, retest=1024, pre=256, confirm=256)
+PROBE_SHA = "604cb4ec11779bb17d90364228bf1c30106ad5119400e8d9b7b82579fcd4255f"
+PROBE_EXCLUDED = {
+    147532436,
+    147533192,
+    147533244,
+    147533546,
+    147533851,
+    147534426,
+    147534530,
+    147534691,
+    147534879,
+    147535101,
+    147535705,
+}
+
+
+def rebuild(pool, *, probes=False):
+    if probes:
+        start, sizes, excluded, expected = (
+            PROBE_START,
+            PROBE_SIZES,
+            PROBE_EXCLUDED,
+            PROBE_SHA,
+        )
+    else:
+        start, sizes, excluded, expected = START, SIZES, EXCLUDED, SHA
+    todo = [name for name, n in sizes.items() for _ in range(n)]
+    random.Random(start).shuffle(todo)
+    groups = {name: [] for name in sizes}
     seen = set()
-    seeds = range(START, START + 2 * len(todo))
-    for seed, moves in enumerate(pool.imap(sample, seeds, chunksize=24), START):
-        if not moves or seed in EXCLUDED:
+    seeds = range(start, start + 2 * len(todo))
+    for seed, moves in enumerate(pool.imap(sample, seeds, chunksize=24), start):
+        if not moves or seed in excluded:
             continue
         states = list(keys(moves))
         if not states or not seen.isdisjoint(states):
@@ -91,7 +120,7 @@ def rebuild(pool):
         if not todo:
             break
     data = encoded(groups)
-    if sha256(data).hexdigest() != SHA:
+    if sha256(data).hexdigest() != expected:
         raise ValueError("unexpected opening pool digest")
     return data
 
@@ -100,6 +129,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--probes", action="store_true", help="generate the separate S68–83 pool"
+    )
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        save(args.output, rebuild(pool))
+        save(args.output, rebuild(pool, probes=args.probes))

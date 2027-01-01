@@ -2,12 +2,13 @@
 
 from pathlib import Path
 
-from hl.layout import METHODS, PRIOR, SIZE, SOURCE, V4, W
+from hl.layout import DIRECTION, METHODS, PRIOR, SIZE, SOURCE, V4, W
 from learn.model import O, identity
 
 PARENT = "d32a5bdf726fb3a1c811e92e09b0f65bee5458113d0f0bda7e7bc6a3c6d28fa3"
 S46 = "2f6007f3db03bfdd4bde0cb9a98d429ca29d9c2eb0803ffcd902d5c4f686fa80"
 NEXT = 53
+PROBES = range(68, 84)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -192,3 +193,36 @@ def variants():
     variant("S46 penalty=0", change(parent, penalty=0))
     variant("S46 counter=600", change(parent, counter=600))
     return base, out
+
+
+def probe_variants():
+    """S68–83 use a separate pool, always against the frozen S46."""
+    base, original = variants()
+    parent = original[46][1]
+    out = []
+    for mate, penalty in ((1, 0), (2, 0), (3, 0), (4, 0), (0, 1), (4, 1)):
+        out.append(
+            (f"S46 mate={mate} searched_penalty={penalty}", parent + [mate, penalty])
+        )
+
+    # Isolate the cost and accuracy of the ordering and tactical switches.
+    for method in ("escape", "quietsee", "rootcheck", "qrecap"):
+        v = parent.copy()
+        i = V4 + METHODS.index(method)
+        v[i] = 1 - v[i]
+        out.append((f"S46 {method}={v[i]}", v))
+    for suffix in ([5, 3, 12, 1], [2, 2, 10, 1]):
+        out.append((f"S46 {suffix}", parent[:SIZE] + suffix))
+
+    # S17 and S19 are mixtures of the same training-only quiet priors.
+    for i in (17, 19):
+        name, fitted = original[i]
+        out.append((f"S46 {name}", fitted + parent[SIZE:]))
+    for name, a, b, scale in (
+        ("source", SOURCE, DIRECTION, 0.5),
+        ("destination", PRIOR, V4, 1.25),
+    ):
+        v = parent.copy()
+        v[a:b] = [round(scale * x) for x in v[a:b]]
+        out.append((f"S46 {name} x {scale}", v))
+    return base, dict(zip(PROBES, out, strict=True))
