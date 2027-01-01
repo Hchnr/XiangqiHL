@@ -132,7 +132,8 @@ void Search::visit(bool q) {
 }
 
 int Search::solve(Game &g, int d, int ply, int alpha, int beta,
-                  std::vector<Move> &pv, bool follow, int extensions) {
+                  std::vector<Move> &pv, bool follow, int extensions,
+                  bool probe_after_evasion) {
   const bool q = d <= 0 && opt.qsearch;
   visit(q);
   pv.clear();
@@ -149,15 +150,21 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   bool stop_quiet =
       quiet && (!q || stand >= beta || d <= -(tuned ? o[QDepth] : 4));
   const int probe = model.experiment[MateProbe];
-  // Test the incoming window before stand pat raises alpha. Mode 3 also
-  // covers null windows, including the qsearch entered by razoring.
-  const bool probe_leaf = d == 0 && quiet && !stop_quiet &&
-                          (probe == 3 || ((probe == 2 || probe == 4) &&
-                                          beta > alpha + 1));
+  // Test the incoming window before stand pat raises alpha. Modes 5–8
+  // each extend the all-window probe without resetting the capture depth.
+  const bool probe_entry =
+      probe == AllWindows || probe >= AfterOnlyEvasion ||
+      ((probe == WideOnly || probe == WideOrRazor) && beta > alpha + 1);
+  const bool probe_leaf =
+      quiet && !stop_quiet &&
+      ((d == 0 && probe_entry) ||
+       (d == -1 && (probe_after_evasion || probe == ExtraQply)));
+  const bool probe_stalemate =
+      probe_leaf && probe == SparseStalemate && p.pieces <= 5;
   std::vector<Move> moves;
   if (stop_quiet)
     any = p.has_legal();
-  else if (quiet)
+  else if (quiet && !probe_stalemate)
     moves = probe_leaf ? p.captures_and_checks(any) : p.tactical(any);
   else {
     moves = g.legal();
@@ -178,16 +185,15 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     return stand;
   if (d <= 0 && !q)
     return static_eval(p);
-  auto quiet_mate = [&] {
+  auto quiet_win = [&] {
     for (auto m : moves) {
-      // At a normal leaf the generator has already filtered quiet non-checks.
-      // A Razor probe uses the entire legal list instead.
+      // A Razor probe must filter quiet non-checks here. At a sparse leaf
+      // we deliberately keep them: stalemating the opponent also wins.
       if (p.piece[m.to] ||
           (!probe_leaf && !p.attacked_after(m, other(p.turn))))
         continue;
-      // Checkmate takes precedence over repetition and the quiet clock.
-      // Debit one terminal qnode only for a verified mate, before exposing
-      // its PV. Failed geometric probes do not consume search nodes.
+      // No legal reply takes precedence over repetition and the quiet clock.
+      // Debit one terminal qnode before exposing the winning PV.
       if (!p.after(m).has_legal()) {
         visit(true);
         pv.push_back(m);
@@ -197,7 +203,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     return false;
   };
   if (probe_leaf) {
-    if (quiet_mate())
+    if (quiet_win())
       return win - ply - 1;
     // Preserve the capture order and indices used by the ordinary qsearch.
     std::erase_if(moves, [&](Move m) { return !p.piece[m.to]; });
@@ -241,7 +247,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     if (cut && d <= 2 && f[Razor] && opt.qsearch && estimate + 300 * d < alpha) {
       // The legal list is already available. Mode 4 also probes open-window
       // leaves, so the null-window fallback below will not probe twice.
-      if ((probe == 1 || probe == 4) && quiet_mate())
+      if ((probe == RazorOnly || probe == WideOrRazor) && quiet_win())
         return win - ply - 1;
       return solve(g, 0, ply, alpha, beta, pv, false, 0);
     }
@@ -347,6 +353,9 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                             d > 0 && ply > 0 && opt.prune;
   int quiet_count = 0;
   const bool unique = moves.size() == 1;
+  const bool probe_reply = d == 0 && checked &&
+                           (probe == AfterAnyEvasion ||
+                            (probe == AfterOnlyEvasion && unique));
   for (auto m : moves) {
     const auto before = stats.nodes;
     const char victim = g.position().piece[m.to];
@@ -394,7 +403,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     int full = d - 1 + int(extend);
     auto child_score = [&](int depth, int upper) {
       return -solve(g, depth, ply + 1, -upper, -alpha, child,
-                    follow && m == last, extensions - int(extend));
+                    follow && m == last, extensions - int(extend), probe_reply);
     };
     bool reducible =
         late && ply > 0 && !checked && !gives && !victim && !extend;

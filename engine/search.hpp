@@ -63,6 +63,7 @@ private:
   std::vector<Line> working;
   void visit(bool q);
   int solve(Game &, int depth, int ply, int alpha, int beta,
-            std::vector<Move> &pv, bool follow, int extensions = 2);
+            std::vector<Move> &pv, bool follow, int extensions = 2,
+            bool probe_after_evasion = false);
 };
 } // namespace xq
