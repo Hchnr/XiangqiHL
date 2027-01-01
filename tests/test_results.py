@@ -42,13 +42,19 @@ class PublishedResults(unittest.TestCase):
             header = "stage,player,opponent,seed,piece,red,black\n"
             a = [f"target,S46,Pikafish300,{i},P,1,0.5\n" for i in range(256)]
             b = [f"target,R595,Pikafish300,{i},P,0,0.5\n" for i in range(256)]
+            c = [f"target,S70,Pikafish300,{i},P,1,1\n" for i in range(256)]
             path.write_text(header + "".join(a + b))
             self.assertEqual(
                 results(path)["target", "S46", "R595"],
                 dict(mean=0.5, low=0.5, high=0.5),
             )
+            path.write_text(header + "".join(c + a + b))
+            reports = results(path)
+            self.assertEqual(reports["target", "S70", "S46"]["mean"], 0.25)
+            self.assertEqual(reports["target", "S70", "R595"]["mean"], 0.75)
             for rows, error in (
                 (a + b[::-1], "unpaired"),
+                (a + b + c[::-1], "unpaired"),
                 (a + b[:-1], "incomplete"),
                 (a[1:] + a[1:2] + b, "duplicate"),
                 (a + [b[0].replace("0.5", "0.8")] + b[1:], "invalid game"),

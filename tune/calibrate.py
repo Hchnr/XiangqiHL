@@ -2,8 +2,11 @@
 
 import argparse
 import fcntl
+import gzip
 import json
 import os
+from functools import partial
+from hashlib import sha256
 from multiprocessing import Pool, Queue
 from pathlib import Path
 
@@ -12,18 +15,20 @@ from bench.archive import digest
 from hl.layout import SIZE
 from learn.duel import aggregate, score
 from tests.pikafish import HASHES
-from tools.confirm600 import BUILD_SHA, NODES, paired_diff, pieces_of, write_once
-from tune.openings import SHA, SIZES
-from tune.recipes import PARENT, S46, read
-from tune.timed import ROLES, work
+from tools.confirm600 import BUILD_SHA, CLOCK, NODES, paired_diff, pieces_of, write_once
+from tune.openings import PROBE_SHA, SHA, SIZES
+from tune.recipes import PARENT, S46, S70, read
+from tune.timed import NAMES, ROLES, verify, work
 
 BUDGET = "300"
+CHALLENGE = ["S70", "Trial"]
+ENGINE_NAMES = {**NAMES, "S70": "XiangqiHL HL v0.0.7"}
 
 
-def summarize(ops, records):
+def summarize(ops, records, roles=ROLES):
     result, values = {}, []
     families = [op["family_id"] for op in ops]
-    for role in ROLES:
+    for role in roles:
         pairs, files = zip(*records[role])
         if [p["family"] for p in pairs] != families:
             raise ValueError("unpaired external comparison")
@@ -43,24 +48,93 @@ def init_worker(queue):
     batch.cores = [cpu, cpu]  # Alternating turns, fixed-node search.
 
 
-def family(task):
+def compact(pair, sha, key):
+    if any("failure" in g for g in pair["games"]):
+        raise RuntimeError(f"inspect failed pair {key}")
+    # Keep full traces on disk. The parent only needs results and real moves.
+    games = [dict(result=g["result"], moves=g["moves"]) for g in pair["games"]]
+    return dict(family=pair["family"], games=games), sha
+
+
+def replay(task):
+    """Old pairs are strictly read-only. work would play a missing one."""
+    i, op, source, expected = task
+    key = f"Trial-{i:03}"
+    raw = (source / f"{key}.gz").read_bytes()
+    if sha256(raw).hexdigest() != expected:
+        raise ValueError(f"changed pair {key}")
+    games = json.loads(gzip.decompress(raw))
+    pair = verify(op, key, games, roles=["Trial", "pika"], mode=BUDGET)
+    return compact(pair, expected, key)
+
+
+def family(task, *, roles=ROLES):
     i, op, dest, commands, expected = task
     result = {}
-    for role in ROLES[:: 1 if i % 2 == 0 else -1]:
+    for role in roles[:: 1 if i % 2 == 0 else -1]:
         key = f"{role}-{i:03}"
         if expected is not None and expected[role] != digest(dest / f"{key}.gz"):
             raise ValueError(f"changed pair {key}")
-        pair, sha = work((op, key, dest, commands), roles=[role, "pika"], mode=BUDGET)
-        if any("failure" in g for g in pair["games"]):
-            raise RuntimeError(f"inspect failed pair {key}")
-        # Keep full traces on disk. The parent only needs results and real moves
-        # to calculate scores and the count of distinct swapped games.
-        games = [dict(result=g["result"], moves=g["moves"]) for g in pair["games"]]
-        result[role] = (dict(family=pair["family"], games=games), sha)
+        pair, sha = work(
+            (op, key, dest, commands),
+            roles=[role, "pika"],
+            mode=BUDGET,
+            names=ENGINE_NAMES,
+        )
+        result[role] = compact(pair, sha, key)
     return result
 
 
-def run(root, trial, parent, cpus):
+def challenge_inputs(root, challenge, binary):
+    old = root / "calibration"
+    if old.resolve() == (challenge / "calibration").resolve():
+        raise ValueError("challenge requires a separate calibration directory")
+    model = Path("models/dev595/s70.txt").resolve()
+    control = Path("models/dev595/s46.txt").resolve()
+    read(model, S70, SIZE + 6)
+    read(control, S46, SIZE + 4)
+    clock = challenge / "challenge/manifest.json"
+    paths = [binary, model, control, clock, old / "manifest.json", old / "report.json"]
+    frozen = [digest(p) for p in paths]
+    binding = json.loads(clock.read_bytes())
+    if (
+        binding["slot"] != 70
+        or binding["roles"] != ["S70", "S46"]
+        or binding["clock"] != list(CLOCK)
+        or binding["model"] != S70
+        or binding["parent"] != S46
+        or binding["pools"] != PROBE_SHA
+        or binding["files"][:3] != frozen[:3]
+    ):
+        raise ValueError("wrong S70 challenge binding")
+    # A fresh rerun gets different timing fields and archive hashes. Check
+    # its provenance, then pin both reference files in the new manifest.
+    config = json.loads(paths[-2].read_bytes())
+    previous = json.loads((root / "timed/manifest.json").read_bytes())
+    if (
+        previous.get("model") != S46
+        or previous.get("parent") != PARENT
+        or previous.get("pools") != SHA
+        or len(config.get("files", [])) != 4
+        or config["files"] != previous["files"][:4]
+        or config["files"][1] != BUILD_SHA
+    ):
+        raise ValueError("changed reference calibration")
+    trial = json.loads(paths[-1].read_bytes())["Trial"]
+    if (
+        config["files"][2] != frozen[2]
+        or config["roles"] != ROLES
+        or config["pika"] != HASHES
+        or config["pools"] != SHA
+        or config["nodes"] != [NODES, int(BUDGET)]
+        or config["families"] != len(trial["files"])
+        or len(trial["files"]) != SIZES["target"]
+    ):
+        raise ValueError("wrong reference calibration")
+    return paths, frozen, trial
+
+
+def run(root, trial, parent, cpus, *, challenge=None):
     if (
         not cpus
         or len(cpus) != len(set(cpus))
@@ -68,29 +142,39 @@ def run(root, trial, parent, cpus):
     ):
         raise ValueError("choose distinct available CPUs for fixed-node play")
     pk = Path(os.environ["PK"]).resolve()
-    a = Path("models/dev595/s46.txt").resolve()
-    b = Path("models/hl600/selected.txt").resolve()
-    read(a, S46, SIZE + 4)
-    read(b, PARENT)
-    paths = [trial, parent, a, b]
-    frozen = [digest(p) for p in paths]
-    binding = json.loads((root / "timed/manifest.json").read_bytes())
-    if (
-        digest(root / "pools.json") != SHA
-        or frozen[1] != BUILD_SHA
-        or frozen != binding["files"][:4]
-        or binding["model"] != S46
-        or any(digest(pk / name) != sha for name, sha in HASHES.items())
+    raw = (root / "pools.json").read_bytes()
+    if sha256(raw).hexdigest() != SHA or any(
+        digest(pk / name) != sha for name, sha in HASHES.items()
     ):
-        raise ValueError("wrong engines, models or opening pools")
-    ops = json.loads((root / "pools.json").read_bytes())["target"]
+        raise ValueError("wrong external engine or opening pools")
+    ops = json.loads(raw)["target"]
     if len(ops) != SIZES["target"]:
         raise ValueError("incomplete target pool")
-    dest = root / "calibration"
+    if challenge is None:
+        a = Path("models/dev595/s46.txt").resolve()
+        b = Path("models/hl600/selected.txt").resolve()
+        read(a, S46, SIZE + 4)
+        read(b, PARENT)
+        paths = [trial, parent, a, b]
+        frozen = [digest(p) for p in paths]
+        binding = json.loads((root / "timed/manifest.json").read_bytes())
+        if (
+            frozen[1] != BUILD_SHA
+            or frozen != binding["files"][:4]
+            or binding["model"] != S46
+        ):
+            raise ValueError("wrong engines or models")
+        dest = root / "calibration"
+        roles = active = ROLES
+        commands = dict(
+            Trial=[str(trial), "--model", str(a)], R595=[str(parent), "--model", str(b)]
+        )
+    else:
+        paths, frozen, reference = challenge_inputs(root, challenge, trial)
+        dest = challenge / "calibration"
+        roles, active = CHALLENGE, ["S70"]
+        commands = dict(S70=[str(trial), "--model", str(paths[1])])
     dest.mkdir(exist_ok=True)
-    commands = dict(
-        Trial=[str(trial), "--model", str(a)], R595=[str(parent), "--model", str(b)]
-    )
     with (dest / "writer.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         manifest = dest / "manifest.json"
@@ -104,12 +188,12 @@ def run(root, trial, parent, cpus):
                 files=frozen,
                 pika=HASHES,
                 pools=SHA,
-                roles=ROLES,
+                roles=roles,
                 nodes=[NODES, int(BUDGET)],
                 families=len(ops),
             ),
         )
-        records = {role: [] for role in ROLES}
+        records = {role: [] for role in roles}
         report = dest / "report.json"
         previous = json.loads(report.read_bytes()) if report.exists() else None
         queue = Queue()
@@ -120,20 +204,37 @@ def run(root, trial, parent, cpus):
             expected = (
                 None
                 if previous is None
-                else {role: previous[role]["files"][i] for role in ROLES}
+                else {role: previous[role]["files"][i] for role in active}
             )
             tasks.append((i, op, dest, commands, expected))
         with Pool(len(cpus), initializer=init_worker, initargs=(queue,)) as pool:
-            for n, row in enumerate(pool.imap(family, tasks, chunksize=1), 1):
-                for role in ROLES:
+            if challenge is not None:
+                source = root / "calibration"
+                jobs = [
+                    (i, op, source, reference["files"][i]) for i, op in enumerate(ops)
+                ]
+                records["Trial"] = pool.map(replay, jobs, chunksize=1)
+                pairs, files = zip(*records["Trial"])
+                if dict(**aggregate(pairs), files=list(files)) != reference:
+                    raise ValueError("reference results disagree")
+            worker = partial(family, roles=active)
+            for n, row in enumerate(pool.imap(worker, tasks, chunksize=1), 1):
+                for role in active:
                     records[role].append(row[role])
                 if n % 8 == 0:
                     print(n, "families checked", flush=True)
-        if frozen != [digest(p) for p in paths] or any(
-            digest(pk / name) != sha for name, sha in HASHES.items()
+        if (
+            frozen != [digest(p) for p in paths]
+            or digest(root / "pools.json") != SHA
+            or any(digest(pk / name) != sha for name, sha in HASHES.items())
         ):
-            raise ValueError("engine or model changed during calibration")
-        result = summarize(ops, records)
+            raise ValueError("input changed during calibration")
+        if challenge is not None and any(
+            digest(source / f"Trial-{i:03}.gz") != sha
+            for i, sha in enumerate(reference["files"])
+        ):
+            raise ValueError("reference pair changed during calibration")
+        result = summarize(ops, records, roles)
         write_once(report, result)
         print(
             {k: {x: y for x, y in v.items() if x != "files"} for k, v in result.items()}
@@ -146,7 +247,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("trial", type=Path)
-    parser.add_argument("--parent", type=Path, default=Path("build6/b0"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--parent", type=Path, default=Path("build6/b0"))
+    mode.add_argument(
+        "--challenge",
+        type=Path,
+        help="S70 challenge root for comparison against archived S46",
+    )
     parser.add_argument("--cpu", type=int, required=True, nargs="+")
     args = parser.parse_args()
-    run(args.root.resolve(), args.trial.resolve(), args.parent.resolve(), args.cpu)
+    run(
+        args.root.resolve(),
+        args.trial.resolve(),
+        args.parent.resolve(),
+        args.cpu,
+        challenge=args.challenge.resolve() if args.challenge else None,
+    )
