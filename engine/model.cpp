@@ -351,7 +351,7 @@ void Model::set(const std::vector<int> &v) {
   }
   if (v.size() >= v7size) {
     auto e = v.begin() + v6size;
-    if (e[MateProbe] < NoProbe || e[MateProbe] > SparseStalemate ||
+    if (e[MateProbe] < NoProbe || e[MateProbe] > WideForcedMate ||
         e[SearchedPenalty] < 0 || e[SearchedPenalty] > 1)
       throw std::invalid_argument("search experiment");
   }
