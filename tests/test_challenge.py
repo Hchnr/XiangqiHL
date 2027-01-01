@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from bench.archive import encoded
 from tune import challenge, retest, timed
+from tune.openings import FOLLOWUP_SHA, FRONTIER_SHA, PROBE_SHA
 from tune.recipes import followup_variants, probe_variants
 
 
@@ -67,12 +68,21 @@ class Challenge(unittest.TestCase):
     @patch.object(retest, "resample", return_value=(0.45, 0.47, 0.55))
     def test_same_binary_and_resume(self, _, load, plan, pool, run):
         base = self.root
-        for slot, version in ((68, 7), (74, 6), (84, 7)):
-            followups = slot == 84
-            _, self.recipes = (followup_variants if followups else probe_variants)()
+        for slot, version, group, pool_id in (
+            (68, 7, "probes", PROBE_SHA),
+            (74, 6, "probes", PROBE_SHA),
+            (84, 7, "followups", FOLLOWUP_SHA),
+            (88, 8, "frontier", FRONTIER_SHA),
+        ):
+            if group == "frontier":
+                # Exercise the v8 handshake independently of candidate ordering.
+                self.recipes = {slot: ("v8", probe_variants()[1][70][1] + [0, 0])}
+            else:
+                _, self.recipes = (
+                    probe_variants if group == "probes" else followup_variants
+                )()
             load.return_value = (dict(retest=self.ops), None, self.recipes)
-            flags = dict(followups=True) if followups else dict(probes=True)
-            opponent = "S70" if followups else "S46"
+            opponent = "S46" if group == "probes" else "S70"
             with self.subTest(slot=slot):
                 self.root = base / str(slot)
                 self.root.mkdir()
@@ -81,12 +91,12 @@ class Challenge(unittest.TestCase):
                 (self.root / "refinements.json").write_bytes(b"selection")
                 binary = self.root / "b0"
                 binary.write_bytes(b"new build")
-                challenge.run(self.root, binary, 1, "pre", followups=followups)
+                challenge.run(self.root, binary, 1, "pre", group=group)
                 self.assertEqual(run.call_args.args[-1], ("pre",))
-                challenge.run(self.root, binary, 1, "confirm", followups=followups)
+                challenge.run(self.root, binary, 1, "confirm", group=group)
                 verifier = pool.return_value.__enter__.return_value
-                plan.assert_called_with(self.root, verifier, **flags)
-                load.assert_called_with(self.root, **flags)
+                plan.assert_called_with(self.root, verifier, group=group)
+                load.assert_called_with(self.root, group)
                 replay, _ = verifier.starmap.call_args.args
                 self.assertTrue(replay.keywords["replay"])
                 args, kwargs = run.call_args
@@ -99,7 +109,11 @@ class Challenge(unittest.TestCase):
                 )
                 self.assertEqual(
                     kwargs["names"][opponent],
-                    "XiangqiHL HL v0.0.7" if followups else "XiangqiHL HL v0.0.6",
+                    (
+                        "XiangqiHL HL v0.0.6"
+                        if group == "probes"
+                        else "XiangqiHL HL v0.0.7"
+                    ),
                 )
                 self.assertEqual(
                     Path(args[2][opponent][-1]),
@@ -111,17 +125,13 @@ class Challenge(unittest.TestCase):
                 )
                 manifest = json.loads((args[1] / "manifest.json").read_bytes())
                 self.assertEqual(
-                    manifest["parent"], challenge.S70 if followups else challenge.S46
+                    manifest["parent"],
+                    challenge.S46 if group == "probes" else challenge.S70,
                 )
-                self.assertEqual(
-                    manifest["pools"],
-                    challenge.FOLLOWUP_SHA if followups else challenge.PROBE_SHA,
-                )
+                self.assertEqual(manifest["pools"], pool_id)
                 for path in (binary, self.root / "refinements.json"):
                     original = path.read_bytes()
                     path.write_bytes(b"changed")
                     with self.assertRaisesRegex(ValueError, "conflicting archive"):
-                        challenge.run(
-                            self.root, binary, 1, "confirm", followups=followups
-                        )
+                        challenge.run(self.root, binary, 1, "confirm", group=group)
                     path.write_bytes(original)

@@ -12,6 +12,7 @@ from tune import challenge, retest, screen
 from tune.openings import FOLLOWUP_SHA, FOLLOWUP_SIZES, PROBE_SHA, SHA
 from tune.recipes import (
     FOLLOWUPS,
+    FRONTIER,
     PARENT,
     S46,
     S70,
@@ -76,12 +77,13 @@ class Followups(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 screen.run(None, None, slots, False)
         with self.assertRaisesRegex(ValueError, "unknown candidate"):
-            screen.run(None, None, [88], False)
+            screen.run(None, None, [FRONTIER.stop], False)
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             path = root / "pools.json"
             path.write_bytes(b"{}")
-            with patch.dict(screen.POOL_SHA, {FOLLOWUPS: digest(path)}):
+            spec = screen.SERIES["followups"]._replace(sha=digest(path))
+            with patch.dict(screen.SERIES, followups=spec):
                 with patch.object(screen, "jobs", return_value=[]):
                     with self.assertRaises(FileNotFoundError) as missing:
                         screen.run(root, None, [84], False, replay=True)
@@ -91,12 +93,12 @@ class Followups(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unexpected opening pool"):
                     challenge.run(root, None, 1, "pre")
                 with self.assertRaises(FileNotFoundError) as missing:
-                    challenge.run(root, None, 1, "pre", followups=True)
+                    challenge.run(root, None, 1, "pre", group="followups")
                 self.assertEqual(
                     Path(missing.exception.filename).name, "refinements.json"
                 )
                 with self.assertRaisesRegex(ValueError, "incomplete screening"):
-                    retest.plan(root, None, followups=True)
+                    retest.plan(root, None, group="followups")
 
     def test_two_retest_blocks(self):
         scores = {
@@ -104,15 +106,15 @@ class Followups(unittest.TestCase):
             for i in FOLLOWUPS
         }
         scores[87]["anchor"]["score"] = 0.5
-        blocks = retest.allocate(scores, followups=True)
+        blocks = retest.allocate(scores, group="followups")
         self.assertEqual(blocks, {87: 0, 84: 4})
         with self.assertRaises(ValueError):
-            retest.allocate(scores, probes=True, followups=True)
+            retest.allocate(scores, group="frontier")
         with self.assertRaises(ValueError):
-            retest.allocate(scores, probes=True)
+            retest.allocate(scores, group="probes")
         del scores[86]
         with self.assertRaisesRegex(ValueError, "incomplete"):
-            retest.allocate(scores, followups=True)
+            retest.allocate(scores, group="followups")
         _, recipes = followup_variants()
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

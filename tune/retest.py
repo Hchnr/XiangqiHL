@@ -14,14 +14,14 @@ from hl.layout import SIZE
 from learn.duel import aggregate, game, score
 from learn.model import identity
 from tools.confirm600 import model_bytes, pieces_of, resample, write_once
-from tune.recipes import FOLLOWUPS, NEXT, PARENT, PROBES, S70, parent_sha, read
+from tune.recipes import NEXT, PARENT, PROBES, S70, parent_sha, read
 from tune.screen import (
-    ORIGINAL,
+    SERIES,
     jobs,
     load_series,
     pool_sha,
     replay_pair,
-    series,
+    slot_series,
     validate_games,
     verify_record,
 )
@@ -33,19 +33,20 @@ REFINEMENTS = range(NEXT, PROBES.start)
 RESERVED = (80, 76, 72, 68)
 # S68 and later use dedicated retest splits in units of 64 families.
 PROBE_BLOCKS = (0, 4, 8, 12)
-FOLLOWUP_BLOCKS = (0, 4)
-SLATES = {
-    ORIGINAL: (REFINEMENTS, RESERVED),
-    PROBES: (PROBES, PROBE_BLOCKS),
-    FOLLOWUPS: (FOLLOWUPS, FOLLOWUP_BLOCKS),
-}
 NODES = 4000
 COUNT = 256
 
 
-def allocate(scores, *, probes=False, followups=False):
+def slate(group):
+    if group == "refinements":
+        return REFINEMENTS, RESERVED
+    spec = SERIES[group]
+    return spec.slots, PROBE_BLOCKS[: spec.sizes["retest"] // COUNT]
+
+
+def allocate(scores, *, group="refinements"):
     """Only rank complete development slates, never partial results."""
-    slots, blocks = SLATES[series(probes, followups)]
+    slots, blocks = slate(group)
     if set(scores) != set(slots):
         raise ValueError("incomplete screening results")
     qualified = sorted(
@@ -55,9 +56,9 @@ def allocate(scores, *, probes=False, followups=False):
     return dict(zip(qualified, blocks))
 
 
-def plan(root, pool, *, probes=False, followups=False):
-    slots, _ = SLATES[series(probes, followups)]
-    pools, base, recipes = load_series(root, probes, followups=followups)
+def plan(root, pool, *, group="refinements"):
+    slots, _ = slate(group)
+    pools, base, recipes = load_series(root, group)
     scores, inputs, plies = {}, {}, {}
     paths = {slot: root / f"pilot{slot:02}.gz" for slot in slots}
     if not all(path.is_file() for path in paths.values()):
@@ -74,7 +75,7 @@ def plan(root, pool, *, probes=False, followups=False):
         print(slot, "rechecked", plies[slot], "plies", flush=True)
     if any(digest(path) != inputs[slot] for slot, path in paths.items()):
         raise ValueError("pilot changed during selection")
-    blocks = allocate(scores, probes=probes, followups=followups)
+    blocks = allocate(scores, group=group)
     write_once(
         root / "refinements.json",
         dict(
@@ -137,9 +138,8 @@ def summarize(ops, games, path):
 
 
 def run(root, slot, pool, *, block=None):
-    pools, base, recipes = load_series(
-        root, slot in PROBES, followups=slot in FOLLOWUPS
-    )
+    group = slot_series(slot)
+    pools, base, recipes = load_series(root, group)
     label, v = recipes[slot]
     source = root / f"pilot{slot:02}.gz"
     pilot = json.loads(gzip.decompress(source.read_bytes()))
@@ -160,7 +160,7 @@ def run(root, slot, pool, *, block=None):
     if identity(opponent) != cfg["parent"]:
         raise ValueError("wrong retest opponent")
     start = cfg["first"]
-    split = "screen" if slot in ORIGINAL else "retest"
+    split = "screen" if group == "refinements" else "retest"
     ops = pools[split][start : start + COUNT]
     if {x["family_id"] for x in ops} & {t[0]["family_id"] for t in first}:
         raise ValueError("overlapping pilot and retest")
@@ -169,7 +169,7 @@ def run(root, slot, pool, *, block=None):
 
 def baseline(root, pool):
     """Post-selection check of S70 vs R595, outside the candidate ranking."""
-    pools, base, recipes = load_series(root, probes=True)
+    pools, base, recipes = load_series(root, "probes")
     v = read("models/dev595/s70.txt", S70, SIZE + 6)
     if v != recipes[70][1] or identity(base) != PARENT:
         raise ValueError("wrong baseline models")
@@ -232,20 +232,14 @@ if __name__ == "__main__":
         raise RuntimeError("assertions required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    groups = ("refinements", "probes", "followups")
-    parser.add_argument("slot", choices=[*map(str, BLOCKS), *groups, "baseline"])
+    parser.add_argument("slot", choices=[*map(str, BLOCKS), *SERIES, "baseline"])
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     with Pool(args.workers) as pool:
         if args.slot == "baseline":
             baseline(args.root, pool)
-        elif args.slot in groups:
-            blocks = plan(
-                args.root,
-                pool,
-                probes=args.slot == "probes",
-                followups=args.slot == "followups",
-            )
+        elif args.slot in SERIES:
+            blocks = plan(args.root, pool, group=args.slot)
             print(args.slot, "validation blocks", blocks, flush=True)
             for slot, block in blocks.items():
                 run(args.root, slot, pool, block=block)

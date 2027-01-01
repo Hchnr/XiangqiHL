@@ -13,30 +13,32 @@ from hl.layout import SIZE
 from learn.model import identity
 from tools.confirm600 import CLOCK, model_bytes, write_once
 from tune import timed
-from tune.openings import FOLLOWUP_SHA, FOLLOWUP_SIZES, PROBE_SHA, PROBE_SIZES
-from tune.recipes import S46, S70, read
+from tune.recipes import S46, S70, parent_sha, read
 from tune.retest import plan
-from tune.screen import load_series
+from tune.screen import SERIES, load_series
 
 STAGES = ("pre", "confirm")
+PARENTS = {S46: ("S46", SIZE + 4), S70: ("S70", SIZE + 6)}
+VERSIONS = {
+    SIZE + 4: "XiangqiHL HL v0.0.6",
+    SIZE + 6: "XiangqiHL HL v0.0.7",
+    SIZE + 8: "XiangqiHL HL v0.0.8",
+}
 
 
-def run(root, binary, workers, through, *, followups=False):
+def run(root, binary, workers, through, *, group="probes"):
     stages = STAGES[: STAGES.index(through) + 1]
-    if followups:
-        flags = dict(followups=True)
-        opponent, parent_id, size = "S70", S70, SIZE + 6
-        pool_id, sizes = FOLLOWUP_SHA, FOLLOWUP_SIZES
-    else:
-        flags = dict(probes=True)
-        opponent, parent_id, size = "S46", S46, SIZE + 4
-        pool_id, sizes = PROBE_SHA, PROBE_SIZES
-    pools, _, recipes = load_series(root, **flags)
+    spec = SERIES[group]
+    if "retest" not in spec.sizes:
+        raise ValueError("challenge requires an independent retest split")
+    parent_id = parent_sha(spec.slots.start)
+    opponent, size = PARENTS[parent_id]
+    pools, _, recipes = load_series(root, group)
     # Require the existing selection. plan checks it against all screening
     # archives. The native extension must match the retests, not the timed build.
     selection = digest(root / "refinements.json")
     with Pool(workers) as pool:
-        blocks = plan(root, pool, **flags)
+        blocks = plan(root, pool, group=group)
         slot, v, reports = timed.select_retests(
             root, pools["retest"], recipes, blocks, pool=pool
         )
@@ -44,15 +46,14 @@ def run(root, binary, workers, through, *, followups=False):
         raise ValueError("selection changed during verification")
     role = f"S{slot}"
     roles = [role, opponent]
-    versions = {SIZE + 4: "XiangqiHL HL v0.0.6", SIZE + 6: "XiangqiHL HL v0.0.7"}
-    names = {role: versions[len(v)], opponent: versions[size]}
+    names = {role: VERSIONS[len(v)], opponent: VERSIONS[size]}
     parent = Path(f"models/dev595/{opponent.lower()}.txt").resolve()
     read(parent, parent_id, size)
     dest = root / "challenge"
     dest.mkdir(exist_ok=True)
     with (dest / "writer.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        timed.preflight(dest, STAGES, sizes)
+        timed.preflight(dest, STAGES, spec.sizes)
         candidate = dest / "trial.txt"
         write_once(candidate, model_bytes(v))
         commands = {
@@ -68,7 +69,7 @@ def run(root, binary, workers, through, *, followups=False):
                 model=identity(v),
                 parent=parent_id,
                 files=frozen,
-                pools=pool_id,
+                pools=spec.sha,
                 selection=selection,
                 reports=reports,
                 clock=CLOCK,
@@ -89,7 +90,7 @@ def run(root, binary, workers, through, *, followups=False):
             stages,
             roles=roles,
             names=names,
-            sizes=sizes,
+            sizes=spec.sizes,
         )
 
 
@@ -101,14 +102,22 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--through", choices=STAGES, default="pre")
-    parser.add_argument(
-        "--followups", action="store_true", help="compare S84–87 winner against S70"
-    )
+    groups = parser.add_mutually_exclusive_group()
+    parser.set_defaults(group="probes")
+    for name in ("followups", "frontier"):
+        slots = SERIES[name].slots
+        groups.add_argument(
+            f"--{name}",
+            dest="group",
+            action="store_const",
+            const=name,
+            help=f"compare the S{slots.start}–{slots.stop - 1} winner against S70",
+        )
     args = parser.parse_args()
     run(
         args.root.resolve(),
         args.binary.resolve(),
         args.workers,
         args.through,
-        followups=args.followups,
+        group=args.group,
     )

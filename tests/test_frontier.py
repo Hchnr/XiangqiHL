@@ -1,0 +1,96 @@
+"""Independent S88–111 opening assignment and four 4k retest slots."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from bench.archive import digest, encoded
+from hl.layout import SIZE
+from learn.model import engine, identity
+from tune import retest, screen
+from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
+from tune.recipes import FRONTIER, PARENT, S70, frontier_variants, read
+
+
+class Frontier(unittest.TestCase):
+    def test_distinct_models_and_splits(self):
+        # Padding older model formats to v8 is a no-op. Reject such duplicates.
+        seen = set()
+        for spec in screen.SERIES.values():
+            _, models = spec.models()
+            for _, v in models.values() if isinstance(models, dict) else models:
+                engine(v)
+                key = identity(v + [0] * (SIZE + 8 - len(v)))
+                self.assertNotIn(key, seen)
+                seen.add(key)
+        self.assertEqual(len(seen), FRONTIER.stop)
+        for flags in (dict(probes=True), dict(followups=True)):
+            with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+                rebuild(None, frontier=True, **flags)
+
+    def test_slots_and_opponents(self):
+        base, recipes = frontier_variants()
+        control = read("models/dev595/s70.txt", S70, SIZE + 6)
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(sorted(recipes), list(range(88, 112)))
+        self.assertEqual(
+            len({s.sha for s in screen.SERIES.values()}), len(screen.SERIES)
+        )
+        pools = {
+            k: [dict(family_id=f"{k}-{i}") for i in range(FRONTIER_SIZES[k])]
+            for k in ("screen", "anchor")
+        }
+        seen = set()
+        for i, slot in enumerate(FRONTIER):
+            tasks = screen.jobs(pools, slot, recipes[slot][1], base)
+            self.assertEqual(screen.pool_sha(slot), FRONTIER_SHA)
+            self.assertEqual(tasks[0][0], pools["screen"][i * 64])
+            self.assertEqual(tasks[64][0], pools["anchor"][i * 16])
+            self.assertTrue(all(t[2] == control for t in tasks[:64]))
+            self.assertTrue(all(t[2] == base for t in tasks[64:]))
+            seen.update(t[0]["family_id"] for t in tasks)
+        self.assertEqual(len(seen), 24 * 80)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [87, 88], False)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "pools.json"
+            path.write_bytes(encoded(pools))
+            spec = screen.SERIES["frontier"]._replace(sha=digest(path))
+            with patch.dict(screen.SERIES, frontier=spec), patch.object(
+                screen, "engine"
+            ):
+                with self.assertRaisesRegex(FileNotFoundError, "pilot111.gz"):
+                    screen.run(root, None, [111], False, replay=True)
+                with self.assertRaisesRegex(ValueError, "unexpected opening pool"):
+                    screen.load_series(root, "followups")
+                with self.assertRaisesRegex(ValueError, "incomplete screening"):
+                    retest.plan(root, None, group="frontier")
+
+    def test_complete_ranking_and_boundaries(self):
+        scores = {
+            i: dict(passed=True, screen=dict(score=0.6), anchor=dict(score=0.5))
+            for i in FRONTIER
+        }
+        scores[111]["screen"]["score"] = 0.625
+        scores[102]["anchor"]["score"] = 0.5625
+        blocks = retest.allocate(scores, group="frontier")
+        self.assertEqual(blocks, {111: 0, 102: 4, 88: 8, 89: 12})
+        self.assertEqual(
+            (max(blocks.values()) * 64) + retest.COUNT, FRONTIER_SIZES["retest"]
+        )
+        del scores[100]
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            retest.allocate(scores, group="frontier")
+        scores[87] = dict(passed=False)
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            retest.allocate(scores, group="frontier")
+        _, models = frontier_variants()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for slot, block in blocks.items():
+                (root / f"pilot{slot}.gz").touch()
+                cfg = retest.config(root, slot, *models[slot], block=block)
+                self.assertEqual((cfg["parent"], cfg["pools"]), (S70, FRONTIER_SHA))
+                self.assertEqual(cfg["first"], block * 64)
