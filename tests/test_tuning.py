@@ -67,7 +67,7 @@ class SearchTuning(unittest.TestCase):
                 )
 
     def test_experiment_shape_and_reset(self):
-        for extra in ([-1, 0], [12, 0], [0, -1], [0, 2], [0, 0, 0]):
+        for extra in ([-1, 0], [13, 0], [0, -1], [0, 2], [0, 0, 0]):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 engine(S46 + extra)
         for model in (BASE, S46, S46 + [0, 0]):
@@ -87,7 +87,7 @@ class SearchTuning(unittest.TestCase):
         baseline = engine(S46).run(game, **opts)
         self.assertGreater(baseline["lines"][0][0], 0)
         self.assertEqual(baseline, engine(S46 + [1, 0]).run(game, **opts))
-        for mode in range(2, 12):
+        for mode in range(2, 13):
             e = engine(S46 + [mode, 0])
             report = e.run(game, **opts)
             score, pv, exact = report["lines"][0]
@@ -110,6 +110,34 @@ class SearchTuning(unittest.TestCase):
             self.assertEqual(
                 engine(S46).run(game, **no_q), engine(S46 + [mode, 0]).run(game, **no_q)
             )
+
+    def test_quiet_check_forks_rook(self):
+        # HL400 train game 994. Black can fork the general and rook after
+        # Red takes on e4. Both evasions leave the rook on e4 exposed.
+        fen = "2b1ka3/4a4/4b4/2N6/p5p1p/2B1r2R1/3r3nP/3AC4/9/2B1KA3 w - - 1 42"
+        g = xq.Game(fen)
+        opts = dict(depth=1, force="h4e4")
+        old, new = S46 + [3, 0], S46 + [12, 0]
+        self.assertEqual(engine(old).run(g, **opts)["lines"][0][0], 96)
+        r = engine(new).run(g, **opts)
+        pv = ["h4e4", "h3f2", "e0e1", "f2e4"]
+        self.assertEqual(r["lines"], [(-1068, pv, True)])
+        self.assertEqual((r["nodes"], r["qnodes"]), (30, 29))
+        ref = Referee(fen)
+        for m in pv[:2]:
+            ref.push(m)
+        self.assertEqual(set(ref.legal()), {"e0e1", "e0d0"})
+        self.assertTrue(ref.state.check)
+        for reply in ref.legal():
+            ref.push(reply)
+            self.assertIn("f2e4", ref.legal())
+            ref.pop()
+        short = engine(new).run(g, nodes=29, **opts)
+        self.assertEqual((short["depth"], short["nodes"]), (0, 29))
+        self.assertEqual(short["lines"], [(0, ["h4e4"], False)])
+        for v in (old, new):
+            v[0] = 0
+        self.assertEqual(engine(old).run(g, **opts), engine(new).run(g, **opts))
 
     def test_profitable_capture_on_another_square(self):
         from hl.layout import METHODS, V4
@@ -368,7 +396,7 @@ class SearchTuning(unittest.TestCase):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 engine(s70 + suffix)
         with self.assertRaises(ValueError):
-            engine(S46 + [12, 0, 0, 0])
+            engine(S46 + [13, 0, 0, 0])
         for model in (s70, s70 + [0, 0], S46, BASE):
             search = engine(s70 + [2, 1])
             search.run(xq.Game(), depth=4)
