@@ -8,6 +8,7 @@ from pathlib import Path
 
 import xq_native as xq
 
+from arena.referee import Referee
 from bench.archive import digest, encoded
 from bench.audit_hl import verify_pair
 from learn.duel import NODES, aggregate, pair
@@ -68,7 +69,41 @@ def verify_record(data, slot, tasks):
     return scores
 
 
-def run(root, pool, slots, audit):
+def validate_games(op, pair, budget, *, replay):
+    """Check node accounting and optionally use the Python rules for every move."""
+    for g in pair["games"]:
+        if (
+            g["result"] not in {"1-0", "0-1", "1/2-1/2"}
+            or not g["moves"]
+            or len(g["moves"]) != len(g["trace"])
+        ):
+            raise ValueError("incomplete game")
+        for n, q, depth, _ in g["trace"]:
+            if not (
+                0 <= q <= n
+                and 0 < n <= budget
+                and 0 <= depth <= 64
+                and (n == budget or depth == 64)
+            ):
+                raise ValueError("wrong node budget")
+        if replay:
+            ref = Referee()
+            for move in op["moves"] + g["moves"]:
+                ref.push(move)
+            if ref.state.fen() != g["final"] or ref.verdict()[:2] != (
+                g["result"],
+                g["reason"],
+            ):
+                raise ValueError("independent referee disagrees")
+    return sum(len(g["moves"]) for g in pair["games"])
+
+
+def replay_pair(entry):
+    task, pair = entry
+    return validate_games(task[0], pair, NODES, replay=True)
+
+
+def run(root, pool, slots, audit, replay=False):
     if digest(root / "pools.json") != SHA:
         raise ValueError("unexpected opening pool")
     pools = json.loads((root / "pools.json").read_bytes())
@@ -80,14 +115,18 @@ def run(root, pool, slots, audit):
         engine(v)  # Reject unsupported formats before launching worker jobs.
         tasks = jobs(pools, i, v, base)
         path = root / f"pilot{i:02}.gz"
-        if audit:
+        if audit or replay:
             data = json.loads(gzip.decompress(path.read_bytes()))
             pairs = data["pairs"]
             scores = verify_record(data, i, tasks)
             counts = pool.map(
-                verify_pair, list(zip(tasks, pairs, strict=True)), chunksize=1
+                verify_pair if audit else replay_pair,
+                list(zip(tasks, pairs, strict=True)),
+                chunksize=1,
             )
-            print(i, "verified", sum(counts), "plies", flush=True)
+            print(
+                i, "verified" if audit else "replayed", sum(counts), "plies", flush=True
+            )
         else:
             if path.exists():
                 raise FileExistsError(path)
@@ -116,7 +155,15 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("slots", nargs="+", type=int)
     parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--audit", action="store_true")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
+        "--audit", action="store_true", help="repeat the search and replay the games"
+    )
+    action.add_argument(
+        "--replay",
+        action="store_true",
+        help="check saved games without searching again",
+    )
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        run(args.root, pool, args.slots, args.audit)
+        run(args.root, pool, args.slots, args.audit, args.replay)

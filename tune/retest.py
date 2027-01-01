@@ -9,14 +9,13 @@ from pathlib import Path
 
 import xq_native as xq
 
-from arena.referee import Referee
 from bench.archive import digest, encoded
 from learn.duel import aggregate, game, score
 from learn.model import identity
 from tools.confirm600 import model_bytes, pieces_of, resample, write_once
 from tune.openings import SHA
 from tune.recipes import PARENT, variants
-from tune.screen import jobs, verify_record
+from tune.screen import jobs, validate_games, verify_record
 
 # Exclusive 256-family blocks, counted from the end of screen. Choose each
 # block once before playing it. Never allocate the same families to a pilot.
@@ -47,30 +46,7 @@ def validate(op, pair, *, replay=False):
         or len(pair["games"]) != 2
     ):
         raise ValueError("unexpected validation pairs")
-    for g in pair["games"]:
-        if (
-            g["result"] not in {"1-0", "0-1", "1/2-1/2"}
-            or not g["moves"]
-            or len(g["moves"]) != len(g["trace"])
-        ):
-            raise ValueError("incomplete game")
-        for n, q, depth, _ in g["trace"]:
-            if not (
-                0 <= q <= n
-                and 0 < n <= NODES
-                and 0 <= depth <= 64
-                and (n == NODES or depth == 64)
-            ):
-                raise ValueError("wrong node budget")
-        if replay:
-            ref = Referee()
-            for move in op["moves"] + g["moves"]:
-                ref.push(move)
-            if ref.state.fen() != g["final"] or ref.verdict()[:2] != (
-                g["result"],
-                g["reason"],
-            ):
-                raise ValueError("independent referee disagrees")
+    validate_games(op, pair, NODES, replay=replay)
 
 
 def play(task):
