@@ -10,10 +10,11 @@ from pathlib import Path
 import xq_native as xq
 
 from bench.archive import digest, encoded
+from hl.layout import SIZE
 from learn.duel import aggregate, game, score
 from learn.model import identity
 from tools.confirm600 import model_bytes, pieces_of, resample, write_once
-from tune.recipes import FOLLOWUPS, NEXT, PROBES, parent_sha
+from tune.recipes import FOLLOWUPS, NEXT, PARENT, PROBES, S70, parent_sha, read
 from tune.screen import (
     ORIGINAL,
     jobs,
@@ -161,11 +162,41 @@ def run(root, slot, pool, *, block=None):
     start = cfg["first"]
     split = "screen" if slot in ORIGINAL else "retest"
     ops = pools[split][start : start + COUNT]
-    if len(ops) != COUNT or len({x["family_id"] for x in ops}) != COUNT:
-        raise ValueError("incomplete or repeated retest families")
     if {x["family_id"] for x in ops} & {t[0]["family_id"] for t in first}:
         raise ValueError("overlapping pilot and retest")
-    folder = root / f"retest{slot:02}"
+    run_block(root / f"retest{slot:02}", cfg, ops, v, opponent, pool)
+
+
+def baseline(root, pool):
+    """Post-selection check of S70 vs R595, outside the candidate ranking."""
+    pools, base, recipes = load_series(root, probes=True)
+    v = read("models/dev595/s70.txt", S70, SIZE + 6)
+    if v != recipes[70][1] or identity(base) != PARENT:
+        raise ValueError("wrong baseline models")
+    first = 768
+    selection = root / "refinements.json"
+    if selection.exists():
+        blocks = json.loads(selection.read_bytes())["blocks"]
+        if any(64 * b + COUNT > first for b in blocks.values()):
+            raise ValueError("baseline overlaps a retest")
+    cfg = dict(
+        slot=70,
+        label="S70 vs R595",
+        model=S70,
+        parent=PARENT,
+        nodes=NODES,
+        pools=pool_sha(70),
+        first=first,
+        count=COUNT,
+        native=digest(Path(xq.__file__)),
+    )
+    ops = pools["retest"][first : first + COUNT]
+    run_block(root / "baseline70", cfg, ops, v, base, pool)
+
+
+def run_block(folder, cfg, ops, v, opponent, pool):
+    if len(ops) != COUNT or len({x["family_id"] for x in ops}) != COUNT:
+        raise ValueError("incomplete or repeated retest families")
     folder.mkdir(exist_ok=True)
     with (folder / "writer.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -193,7 +224,7 @@ def run(root, slot, pool, *, block=None):
             write_once(path, gzip.compress(encoded(games), compresslevel=2, mtime=0))
         report = summarize(ops, games, path)
         write_once(folder / "report.json", report)
-    print(slot, label, report, flush=True)
+    print(cfg["slot"], cfg["label"], report, flush=True)
 
 
 if __name__ == "__main__":
@@ -202,11 +233,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     groups = ("refinements", "probes", "followups")
-    parser.add_argument("slot", choices=[*map(str, BLOCKS), *groups])
+    parser.add_argument("slot", choices=[*map(str, BLOCKS), *groups, "baseline"])
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        if args.slot in groups:
+        if args.slot == "baseline":
+            baseline(args.root, pool)
+        elif args.slot in groups:
             blocks = plan(
                 args.root,
                 pool,

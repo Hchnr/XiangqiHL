@@ -4,7 +4,16 @@ import unittest
 
 from learn.model import engine, identity
 from tune.openings import PROBE_SHA, PROBE_SIZES, SHA
-from tune.recipes import NEXT, PARENT, PROBES, S46, probe_variants, variants
+from tune.recipes import (
+    FOLLOWUPS,
+    NEXT,
+    PARENT,
+    PROBES,
+    S46,
+    followup_variants,
+    probe_variants,
+    variants,
+)
 from tune.screen import jobs, pool_sha, replay_pair, summarize, verify_record
 from tune.retest import BLOCKS, COUNT, PROBE_BLOCKS, REFINEMENTS, RESERVED, allocate
 
@@ -237,11 +246,11 @@ class FixedOpponent(unittest.TestCase):
     def test_published_results(self):
         _, original = variants()
         _, probes = probe_variants()
-        recipes = dict(enumerate(original)) | probes
+        recipes = dict(enumerate(original)) | probes | followup_variants()[1]
         with Path("bench/dev595.csv").open(newline="") as f:
             rows = list(csv.DictReader(f))
         self.assertEqual(len(rows), len(recipes))
-        self.assertEqual(sum(int(row["plies"]) for row in rows), 1953320)
+        self.assertEqual(sum(int(row["plies"]) for row in rows), 2050325)
         self.assertEqual(
             {row["id"] for row in rows[PROBES.start :] if int(row["passed"])},
             {"S69", "S70", "S71"},
@@ -250,7 +259,8 @@ class FixedOpponent(unittest.TestCase):
             self.assertEqual(row["id"], f"S{i:02}")
             self.assertEqual(row["model_sha256"], identity(recipes[i][1]))
             self.assertEqual(row["setting"], recipes[i][0])
-            self.assertEqual(row["opponent"], "R595" if i < NEXT else "S46")
+            opponent = "S70" if i in FOLLOWUPS else "S46" if i >= NEXT else "R595"
+            self.assertEqual(row["opponent"], opponent)
             for prefix, n in (("screen_", 128), ("anchor_", 32)):
                 w, d, l = (int(row[prefix + col]) for col in ("w", "d", "l"))
                 self.assertEqual(w + d + l, n)

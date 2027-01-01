@@ -5,15 +5,43 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from bench.archive import digest
+from bench.archive import digest, encoded
 from hl.layout import SIZE
 from learn.model import engine, identity
 from tune import challenge, retest, screen
 from tune.openings import FOLLOWUP_SHA, FOLLOWUP_SIZES, PROBE_SHA, SHA
-from tune.recipes import FOLLOWUPS, PARENT, S46, S70, followup_variants, read
+from tune.recipes import (
+    FOLLOWUPS,
+    PARENT,
+    S46,
+    S70,
+    followup_variants,
+    probe_variants,
+    read,
+)
 
 
 class Followups(unittest.TestCase):
+    def test_direct_baseline_uses_the_unused_block(self):
+        base, candidates = probe_variants()
+        ops = [{"family_id": str(i)} for i in range(1024)]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            retest, "load_series", return_value=({"retest": ops}, base, candidates)
+        ), patch.object(retest, "run_block") as run:
+            root = Path(tmp)
+            selection = root / "refinements.json"
+            selection.write_bytes(encoded(dict(blocks={71: 0, 70: 4, 69: 8})))
+            retest.baseline(root, None)
+            folder, cfg, held, model, opponent, _ = run.call_args.args
+            self.assertEqual(folder, root / "baseline70")
+            self.assertEqual((cfg["pools"], cfg["nodes"]), (PROBE_SHA, 4000))
+            self.assertEqual((identity(model), identity(opponent)), (S70, PARENT))
+            self.assertEqual(held, ops[768:])
+            selection.write_bytes(encoded(dict(blocks={68: 12})))
+            with self.assertRaisesRegex(ValueError, "overlaps"):
+                retest.baseline(root, None)
+            run.assert_called_once()
+
     def test_models_and_screen(self):
         base, recipes = followup_variants()
         s46 = read("models/dev595/s46.txt", S46, SIZE + 4)
