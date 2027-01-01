@@ -61,6 +61,15 @@ struct Material {
     return 5 * (3 * officers + std::min(2, own[3])) + opp[4] + opp[5];
   }
 
+  int scale_index(Side ahead) const {
+    auto force = [&](Side side) {
+      const auto &c = counts[side];
+      return std::min(4, 2 * c[0] + c[1] + c[2]);
+    };
+    return 3 * (5 * force(ahead) + force(other(ahead))) +
+           std::min(2, counts[ahead][3]);
+  }
+
   void record(int i, int side, int t, int index) {
     ++counts[side][t];
     major += t == 0 ? 2 : t <= 2;
@@ -443,6 +452,12 @@ int Model::score(const Position &p) const {
   if (use_balance)
     sum += balance[material.balance_index(Red)] -
            balance[material.balance_index(Black)];
+  // Pick the stronger side from the corrected red-centric score.
+  // The same board must give opposite values for opposite turns.
+  if (use_scale) {
+    int delta = scale[material.scale_index(sum < 0 ? Black : Red)];
+    sum = int(int64_t(sum) * (256 + delta) / 256);
+  }
   return std::clamp(p.turn == Red ? sum : -sum, -27000, 27000);
 }
 int Model::order(const Position &p, Move m) const {
@@ -463,7 +478,7 @@ void Model::set(const std::vector<int> &v) {
   }
   if (v.size() != v4size && v.size() != v5size && v.size() != v6size &&
       v.size() != v7size && v.size() != v8size && v.size() != v9size &&
-      v.size() != v10size && v.size() != v11size)
+      v.size() != v10size && v.size() != v11size && v.size() != v12size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -496,11 +511,20 @@ void Model::set(const std::vector<int> &v) {
         s[QuietCount] < 0 || s[QuietCount] > 1)
       throw std::invalid_argument("search selectivity");
   }
-  if (v.size() == v11size && v[v10size] != 0 && v[v10size] != 1)
+  if (v.size() >= v11size && v[v10size] != 0 && v[v10size] != 1)
     throw std::invalid_argument("root pvs");
+  if (v.size() == v12size &&
+      std::any_of(v.begin() + v11size, v.end(),
+                  [](int n) { return n < -256 || n > 256; }))
+    throw std::invalid_argument("material scale");
   *this = Model{};
   enabled = true;
-  root_pvs = v.size() == v11size && v[v10size];
+  root_pvs = v.size() >= v11size && v[v10size];
+  if (v.size() == v12size) {
+    std::copy_n(v.begin() + v11size, scale_bins, scale.begin());
+    use_scale = std::any_of(scale.begin(), scale.end(),
+                            [](int n) { return n != 0; });
+  }
   if (v.size() != v4size) {
     auto it = v.begin() + v4size;
     std::copy_n(it, Methods, use.begin());

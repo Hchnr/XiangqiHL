@@ -95,6 +95,8 @@ constexpr int v9size = v8size + context_bins;
 constexpr int balance_bins = 3 * 5 * 3 * 5, v10size = v9size + balance_bins;
 // Optional v11 zero-window probes for unreduced root alternatives.
 constexpr int v11size = v10size + 1;
+// v12: signed adjustment to a multiplier of 256, by attacking material.
+constexpr int scale_bins = 5 * 5 * 3, v12size = v11size + scale_bins;
 std::array<int, 2> balance_indices(const Position &);
 struct QuietMap {
   std::array<uint8_t, 90> friends, enemy;
@@ -118,6 +120,8 @@ struct Model {
   std::array<int, context_bins> context{};
   std::array<int, balance_bins> balance{};
   bool use_balance = false, root_pvs = false;
+  std::array<int, scale_bins> scale{};
+  bool use_scale = false;
   bool safety_order = false, contact_order = false;
   int active = 0;
   bool directional = false;
