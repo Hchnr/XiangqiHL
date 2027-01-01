@@ -1,0 +1,97 @@
+"""S84–87 use their own families and the frozen S70, with R595 as anchor."""
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from bench.archive import digest
+from hl.layout import SIZE
+from learn.model import engine, identity
+from tune import challenge, retest, screen
+from tune.openings import FOLLOWUP_SHA, FOLLOWUP_SIZES, PROBE_SHA, SHA
+from tune.recipes import FOLLOWUPS, PARENT, S46, S70, followup_variants, read
+
+
+class Followups(unittest.TestCase):
+    def test_models_and_screen(self):
+        base, recipes = followup_variants()
+        s46 = read("models/dev595/s46.txt", S46, SIZE + 4)
+        s70 = read("models/dev595/s70.txt", S70, SIZE + 6)
+        self.assertEqual(s70, s46 + [3, 0])
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(list(recipes), [84, 85, 86, 87])
+        self.assertEqual(
+            FOLLOWUP_SIZES,
+            dict(screen=256, anchor=64, retest=512, pre=256, confirm=256),
+        )
+        pools = {
+            split: [dict(family_id=f"{split}{i}") for i in range(n)]
+            for split, n in FOLLOWUP_SIZES.items()
+        }
+        seen = set()
+        for i, (slot, (_, v)) in enumerate(recipes.items()):
+            engine(v)
+            self.assertEqual(v, s46 + [5 + i, 0])
+            self.assertEqual(screen.pool_sha(slot), FOLLOWUP_SHA)
+            tasks = screen.jobs(pools, slot, v, base)
+            self.assertEqual(tasks[0][0], pools["screen"][64 * i])
+            self.assertEqual(tasks[64][0], pools["anchor"][16 * i])
+            self.assertTrue(all(t[2] == s70 for t in tasks[:64]))
+            self.assertTrue(all(t[2] == base for t in tasks[64:]))
+            seen.update(t[0]["family_id"] for t in tasks)
+        self.assertEqual(len(seen), 320)
+
+    def test_series_isolation(self):
+        self.assertEqual(len({SHA, PROBE_SHA, FOLLOWUP_SHA}), 3)
+        for slots in ([68, 84], [53, 85], [53, 68], []):
+            with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+                screen.run(None, None, slots, False)
+        with self.assertRaisesRegex(ValueError, "unknown candidate"):
+            screen.run(None, None, [88], False)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "pools.json"
+            path.write_bytes(b"{}")
+            with patch.dict(screen.POOL_SHA, {FOLLOWUPS: digest(path)}):
+                with patch.object(screen, "jobs", return_value=[]):
+                    with self.assertRaises(FileNotFoundError) as missing:
+                        screen.run(root, None, [84], False, replay=True)
+                    self.assertEqual(
+                        Path(missing.exception.filename).name, "pilot84.gz"
+                    )
+                with self.assertRaisesRegex(ValueError, "unexpected opening pool"):
+                    challenge.run(root, None, 1, "pre")
+                with self.assertRaises(FileNotFoundError) as missing:
+                    challenge.run(root, None, 1, "pre", followups=True)
+                self.assertEqual(
+                    Path(missing.exception.filename).name, "refinements.json"
+                )
+                with self.assertRaisesRegex(ValueError, "incomplete screening"):
+                    retest.plan(root, None, followups=True)
+
+    def test_two_retest_blocks(self):
+        scores = {
+            i: dict(passed=True, screen=dict(score=0.60), anchor=dict(score=0.47))
+            for i in FOLLOWUPS
+        }
+        scores[87]["anchor"]["score"] = 0.5
+        blocks = retest.allocate(scores, followups=True)
+        self.assertEqual(blocks, {87: 0, 84: 4})
+        with self.assertRaises(ValueError):
+            retest.allocate(scores, probes=True, followups=True)
+        with self.assertRaises(ValueError):
+            retest.allocate(scores, probes=True)
+        del scores[86]
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            retest.allocate(scores, followups=True)
+        _, recipes = followup_variants()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for i, block in blocks.items():
+                (root / f"pilot{i}.gz").touch()
+                cfg = retest.config(root, i, *recipes[i], block=block)
+                self.assertEqual((cfg["parent"], cfg["pools"]), (S70, FOLLOWUP_SHA))
+                self.assertEqual(
+                    (cfg["first"], cfg["count"], cfg["nodes"]), (64 * block, 256, 4000)
+                )
