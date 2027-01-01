@@ -89,6 +89,10 @@ constexpr int v8size = v7size + SelectivitySize;
 // attack and 49 support bins, all conditioned on the moving piece type.
 constexpr int safety_bins = 196, context_bins = 588;
 constexpr int v9size = v8size + context_bins;
+// Optional v10 material matchup: rooks, horses + cannons, up to two
+// pawns, and the opposing advisors + elephants.
+constexpr int balance_bins = 3 * 5 * 3 * 5, v10size = v9size + balance_bins;
+std::array<int, 2> balance_indices(const Position &);
 struct QuietMap {
   std::array<uint8_t, 90> friends, enemy;
   void prepare(const Position &);
@@ -108,6 +112,8 @@ struct Model {
   std::array<int, ExperimentSize> experiment{};
   std::array<int, SelectivitySize> selectivity{};
   std::array<int, context_bins> context{};
+  std::array<int, balance_bins> balance{};
+  bool use_balance = false;
   bool safety_order = false, contact_order = false;
   int active = 0;
   bool directional = false;
