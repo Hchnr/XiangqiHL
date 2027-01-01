@@ -310,8 +310,7 @@ void Model::set(const std::vector<int> &v) {
     *this = Model{};
     return;
   }
-  if (v.size() != v4size &&
-      v.size() != v4size + Methods + relations + squares + direction_bins)
+  if (v.size() != v4size && v.size() != v5size && v.size() != v5size + TuningSize)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -324,6 +323,13 @@ void Model::set(const std::vector<int> &v) {
     for (int i = 0; i < Methods; ++i)
       if (it[i] != 0 && it[i] != 1)
         throw std::invalid_argument("method");
+  }
+  if (v.size() > v5size) {
+    auto t = v.begin() + v5size;
+    if (t[RootLate] < 0 || t[RootLate] > 64 ||
+        (t[RootLate] ? t[RootDepth] < 2 || t[RootDepth] > 8 : t[RootDepth] != 0) ||
+        t[QuietTail] < 0 || t[QuietTail] > 64 || t[QCount] < 0 || t[QCount] > 1)
+      throw std::invalid_argument("search tuning");
   }
   *this = Model{};
   enabled = true;
@@ -342,8 +348,10 @@ void Model::set(const std::vector<int> &v) {
                   : i < 399                            ? 2
                   : (i < 497 || (i >= 546 && i < 588)) ? 4
                                                        : 8;
-    directional = std::any_of(v.begin() + v4size + Methods + relations, v.end(),
+    directional = std::any_of(v.begin() + v4size + Methods + relations, v.begin() + v5size,
                               [](int n) { return n != 0; });
+    if (v.size() > v5size)
+      std::copy_n(v.begin() + v5size, TuningSize, tuning.begin());
   }
   std::copy_n(v.begin(), Options, opt.begin());
   std::copy_n(v.begin() + Options, features, weights.begin());

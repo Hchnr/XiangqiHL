@@ -141,6 +141,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   const bool tuned = model.enabled;
   const auto &o = model.opt;
   const auto &f = model.use;
+  const auto &t = model.tuning;
   int stand = quiet ? static_eval(p) : 0;
   bool any = false;
   bool stop_quiet =
@@ -297,7 +298,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                      [&](Move a, Move b) { return merit(a) > merit(b); });
   }
   std::vector<Move> child;
-  int index = 0;
+  int index = 0, captures_searched = 0;
   const bool unique = moves.size() == 1;
   for (auto m : moves) {
     const auto before = stats.nodes;
@@ -315,7 +316,8 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
         skip =
             (late && o[Delta] > 0 && best + value(victim) + o[Delta] < alpha) ||
             (f[QRecap] && d <= -2 && m.to != prev) ||
-            (f[QLimit] && index > 2 && m.to != prev) ||
+            (f[QLimit] && m.to != prev &&
+             (t[QCount] ? captures_searched >= 2 : index > 2)) ||
             (f[QFutility] && stand + value(victim) + 85 < alpha);
         if (!skip && f[QReject] && value(mover) > value(victim))
           skip = reply_gain(g.position(), m.to, 5) > value(victim) + 30;
@@ -326,6 +328,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
         skip =
             (f[Futility] && d <= 2 && estimate + 100 * d < alpha) ||
             (f[LMP] && d <= 2 && index > 4 + 4 * d * d && beta == alpha + 1) ||
+            (t[QuietTail] && d == 1 && index > t[QuietTail]) ||
             (f[Drop] && d == 1 && index > 6 && value(mover) >= 400 &&
              reply_gain(g.position(), m.to, 1) >= 400);
       }
@@ -334,6 +337,8 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       g.pop();
       continue;
     }
+    if (q && victim && m.to != prev)
+      ++captures_searched;
     bool extend = opt.prune && extensions > 0 && d > 0 &&
                   ((f[OneReply] && unique && ply > 0) ||
                    (f[CheckExtend] && gives && d <= 2) ||
@@ -347,6 +352,14 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     bool reducible =
         late && ply > 0 && !checked && !gives && !victim && !extend;
     int reduction = 0;
+    // Only probe late, quiet root alternatives when a completed iteration
+    // already supplies a move. A score above alpha always gets a full search
+    // below before the move can replace the leader, even on interruption.
+    if (!ply && t[RootLate] && opt.multi == 1 && opt.ordering && late &&
+        stats.depth && d >= t[RootDepth] && index > t[RootLate] &&
+        !checked && !gives && !victim && !protected_move && !extend &&
+        std::abs(alpha) < 20000)
+      reduction = 1;
     if (reducible) {
       if (d >= 3 && o[LMR] && index > o[LateStart])
         reduction = 1 + (o[LMR] == 2 && d >= 5 && index > 12);
