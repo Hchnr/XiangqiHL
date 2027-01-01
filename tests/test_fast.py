@@ -1,11 +1,36 @@
 import random
 import unittest
 import xq_native as xq
-from arena.referee import State, decode
+from arena.referee import Referee, State, decode
 from tests.vectors import PERFT
 
 
 class FastPath(unittest.TestCase):
+    def test_general_exposure(self):
+        cases = [
+            # Supplying a cannon screen, removing one of two screens.
+            ("3k5/9/9/4c4/9/9/R8/9/9/4K4 w", "a3e3"),
+            ("3k5/9/9/4c4/9/4P4/n3R4/9/9/4K4 w", "e3a3"),
+            # Uncovering the flying general or freeing the horse's leg.
+            ("4k4/9/9/9/9/9/nR2C4/9/9/4K4 w", "e3a3"),
+            ("5k3/9/9/9/9/3n5/9/9/2nR5/4K4 w", "d1d4"),
+            # Capturing elsewhere in check and moving while checkmated.
+            ("3k5/9/9/4r4/p8/9/R8/9/9/4K4 w", "a3a5"),
+            ("3k5/9/9/9/9/9/R8/9/3rpr3/4K4 w", "a3b3"),
+        ]
+        for fen, illegal in cases:
+            with self.subTest(fen=fen):
+                g = xq.Game(fen)
+                ref = Referee(fen)
+                legal = ref.legal()
+                self.assertNotIn(illegal, legal)
+                self.assertCountEqual(g.legal(), legal)
+                captures, witness, exists, *_ = g.captures()
+                self.assertCountEqual(
+                    captures, [m for m in legal if ref.state.board[decode(m)[1]]]
+                )
+                self.assertEqual((witness, exists), (bool(legal),) * 2)
+
     def test_move_witness(self):
         rng = random.Random(72108)
         for start in PERFT:

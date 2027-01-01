@@ -23,6 +23,23 @@ def play(fen, moves):
 
 
 class Engine(unittest.TestCase):
+    def test_multipv_stable_ties(self):
+        g = Game()
+        e = Search()
+        # A flat evaluator makes every root move tie. Full-window lines must
+        # precede later upper bounds even if interrupted during the next depth.
+        model = [0] * (14 + 377 + 350)
+        model[10] = 1  # LateStart
+        e.configure(model)
+        for k in (1, 3, len(g.legal())):
+            e.clear()
+            r = e.run(g, depth=2, nodes=len(g.legal()) + 2, ordering=False,
+                      qsearch=False, multi=k)
+            self.assertEqual(r["depth"], 1)
+            self.assertEqual(
+                r["lines"], [(0, [m], i < k) for i, m in enumerate(g.legal())]
+            )
+
     def test_coordinates(self):
         for a in NAMES:
             for b in NAMES:
