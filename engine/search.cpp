@@ -374,7 +374,8 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     // 2*(17 rook + 17 cannon + 8 horse + 4 elephant + 4 advisor)
     // + 5*3 soldier + 4 general is an upper bound before blocking.
     QuietMap map;
-    if (model.safety_order)
+    // Quiet qsearch nodes have only captures left after the mate probe.
+    if (model.safety_order && !quiet)
       map.prepare(p);
     std::array<int, 119> scores;
     if (moves.size() > scores.size())

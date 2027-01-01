@@ -134,10 +134,10 @@ void terms(const Position &p, Material &material, bool mobility, bool tactical,
 constexpr int tier[] = {5, 3, 4, 1, 2, 2, 6};
 
 template <bool include_empty, class Visit>
-void control(const Position &p, int i, int t, Visit visit) {
+void control(const Position &p, int i, int t, Visit visit, int from = -1) {
   const auto &b = p.piece;
   int x = i % 9, y = i / 9;
-  const int step = b[i] >= 'a' ? -1 : 1;
+  const int step = b[from < 0 ? i : from] >= 'a' ? -1 : 1;
   const int adv = step == 1 ? y : 9 - y;
   auto at = [&](int dx, int dy) {
     if (on(x + dx, y + dy) && (include_empty || b[i + dx + 9 * dy]))
@@ -325,11 +325,14 @@ std::array<int, 2> QuietMap::safety(const Position &p, Move m) const {
 }
 
 std::array<int, 2> contacts(const Position &p, Move m) {
-  const auto next = p.after(m);
   int t = kind(p.piece[m.from]);
   int first = 0, second = 0, support = 0;
-  control<false>(next, m.to, t, [&](int j) {
-    char target = next.piece[j];
+  // The source is now empty. For a horse or elephant it cannot be a
+  // blocking leg or eye on any move from the new square.
+  auto hit = [&](int j) {
+    if (j == m.from)
+      return;
+    char target = p.piece[j];
     int rank = tier[kind(target)];
     if ((target >= 'a') == (p.turn == Black))
       support = std::max(support, rank);
@@ -338,7 +341,25 @@ std::array<int, 2> contacts(const Position &p, Move m) {
       first = rank;
     } else
       second = std::max(second, rank);
-  });
+  };
+  if (t == 0 || t == 2) {
+    const int x = m.to % 9, y = m.to / 9;
+    auto line = [&](int i, unsigned mask, int base, int stride) {
+      const auto &r = Position::lines[1024 * i + mask];
+      auto offer = [&](Position::Ray ray) {
+        int at = t == 0 ? ray.first : ray.second;
+        if (at != 10)
+          hit(base + stride * at);
+      };
+      offer(r.pos);
+      offer(r.neg);
+    };
+    // Along the move, clear the source. On the perpendicular line this
+    // clears the destination, which was already empty.
+    line(x, p.ranks[y] & ~(1u << (m.from % 9)), 9 * y, 1);
+    line(y, p.files[x] & ~(1u << (m.from / 9)), x, 9);
+  } else
+    control<false>(p, m.to, t, hit, m.from);
   return {196 + 49 * t + 7 * first + second, 539 + 7 * t + support};
 }
 std::array<int, relations> describe(const Position &p) {

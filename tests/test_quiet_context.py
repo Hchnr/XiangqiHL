@@ -68,6 +68,20 @@ class QuietContext(unittest.TestCase):
         self.assertEqual(movers, set("RNCPABK"))
         self.assertEqual(seen, {True, False})
 
+    def test_contacts_through_vacated_square(self):
+        # The old square cannot protect its mover or serve as a cannon
+        # screen. Two enemy rooks must populate both attack slots.
+        for fen, move, expected in (
+            ("4k4/9/9/9/r1R5r/9/9/5C3/9/3K5 w", "c5f5", (236, 543)),
+            ("4k4/9/9/9/rNC3p1n/9/5p3/5R3/9/3K5 w", "c5f5", (332, 558)),
+            ("4k4/9/9/9/9/9/9/C8/N8/r1BK5 w", "a2a6", (329, 553)),
+            ("4k4/9/9/9/9/7p1/6N2/9/9/3K5 b", "h4g4", (364, 560)),
+        ):
+            with self.subTest(move=move, fen=fen):
+                result = xq.quiet_context(xq.Game(fen))[move]
+                self.assertEqual(result, reference(Referee(fen).state, move))
+                self.assertEqual(result[2:], expected)
+
     def test_weight_layout_and_activation(self):
         # With a flat evaluation the order of tied root scores is stable.
         game = xq.Game()
