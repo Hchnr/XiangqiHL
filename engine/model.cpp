@@ -29,26 +29,31 @@ constexpr int ranks[] = {0, 0, 1, -1};
 constexpr int horse[][2] = {{1, 2},  {2, 1},  {-1, 2},  {2, -1},
                             {1, -2}, {-2, 1}, {-1, -2}, {-2, -1}};
 constexpr bool on(int f, int r) { return f >= 0 && f < 9 && r >= 0 && r < 10; }
+
+struct Material {
+  int counts[2][7]{}, major = 0;
+  int list[32], n = 0;
+
+  void record(int i, int side, int t) {
+    ++counts[side][t];
+    major += t == 0 ? 2 : t <= 2;
+    list[n++] = i;
+  }
+};
+
 template <class Add>
-void terms(const Position &p, bool mobility, bool tactical, Add add) {
+void terms(const Position &p, Material &material, bool mobility, bool tactical,
+           Add add) {
   const auto &b = p.piece;
-  int guards[2]{}, force[2]{}, rook[2]{}, pawns[2]{};
   for (int i = 0; i < 90; ++i) {
     char c = b[i];
     if (!c)
       continue;
     int side = c >= 'a', sign = side ? -1 : 1;
     int t = kind(c), f = i % 9, r = i / 9, y = side ? 9 - r : r;
+    material.record(i, side, t);
     add(bin(c, i), sign);
     add(350 + t, sign);
-    if (t == 4 || t == 5)
-      ++guards[side];
-    if (t == 0)
-      ++rook[side];
-    if (t == 3)
-      ++pawns[side];
-    if (t <= 2)
-      force[side] += t ? 1 : 2;
     int enemy = p.king[1 - side];
     int dist = std::abs(enemy % 9 - f) + std::abs(enemy / 9 - r);
     if (t <= 2)
@@ -96,31 +101,36 @@ void terms(const Position &p, bool mobility, bool tactical, Add add) {
   }
   for (int s = 0; s < 2; ++s) {
     int sign = s ? -1 : 1;
-    if (rook[s] == 2)
+    const auto &own = material.counts[s], &enemy = material.counts[1 - s];
+    if (own[0] == 2)
       add(368, sign);
-    if (!rook[s] && rook[1 - s])
+    if (!own[0] && enemy[0])
       add(369, -sign);
-    if (force[1 - s] >= 3)
-      add(370, sign * (guards[s] - 4));
-    if (force[1 - s] <= 2)
-      add(371, sign * pawns[s]);
+    if (2 * enemy[0] + enemy[1] + enemy[2] >= 3)
+      add(370, sign * (own[4] + own[5] - 4));
+    else
+      add(371, sign * own[3]);
   }
 }
 // Red-centric signed features. Only construct the dependency groups with
 // nonzero weights when evaluating a deployed model.
-template <class Add> void relations_for(const Position &p, int mask, Add add) {
+template <class Add>
+void relations_for(const Position &p, const Material &material, int mask,
+                   Add add) {
   const auto &b = p.piece;
-  int counts[2][7]{}, major = 0;
-  int ctrl[2][90]{}, cheapest[2][90]{};
+  const auto &[counts, major, list, n] = material;
+  // At most 16 friendly attackers per square, with costs up to 20.
+  uint8_t ctrl[2][90]{}, cheapest[2][90]{};
   constexpr int cost[] = {9, 4, 5, 1, 2, 2, 20};
-  int list[32], n = 0;
-  for (int i = 0; i < 90; ++i) {
-    if (!b[i])
-      continue;
-    int t = kind(b[i]), u = b[i] >= 'a';
-    ++counts[u][t];
-    major += (t == 0 ? 2 : t <= 2);
-    list[n++] = i;
+  if (mask & 2) {
+    // The first six columns are signed cross-products of piece counts.
+    // The final column counts all pieces of a type with a matching partner.
+    for (int t = 0; t < 7; ++t) {
+      int red = counts[Red][t], black = counts[Black][t];
+      for (int a = 0; a < 6; ++a)
+        add(350 + t * 7 + a, red * counts[Black][a] - black * counts[Red][a]);
+      add(350 + t * 7 + 6, (red > 1 ? red : 0) - (black > 1 ? black : 0));
+    }
   }
   for (int k = 0; k < n; ++k) {
     int i = list[k];
@@ -130,14 +140,6 @@ template <class Add> void relations_for(const Position &p, int mask, Add add) {
         step = u ? -1 : 1;
     if ((mask & 1) && major <= 8)
       add(bin(c, i), sgn);
-    if (mask & 2) {
-      // Material imbalance conditioned on defensive and attacking resources.
-      for (int a = 0; a < 7; ++a) {
-        int z = a == 6 ? counts[u][t] > 1 : counts[v][a];
-        if (z)
-          add(350 + t * 7 + a, sgn * z);
-      }
-    }
     const int enemy = p.king[v], dx = std::abs(x - enemy % 9),
               dy = std::abs(y - enemy / 9);
     if (mask & 8) {
@@ -255,7 +257,11 @@ template <class Add> void relations_for(const Position &p, int mask, Add add) {
 } // namespace
 std::array<int, relations> describe(const Position &p) {
   std::array<int, relations> x{};
-  relations_for(p, 15, [&](int i, int a) { x[i] += a; });
+  Material material;
+  for (int i = 0; i < 90; ++i)
+    if (char c = p.piece[i])
+      material.record(i, c >= 'a', kind(c));
+  relations_for(p, material, 15, [&](int i, int a) { x[i] += a; });
   return x;
 }
 int direction(char c, Move m) {
@@ -274,15 +280,18 @@ int bin(char c, int i) {
 }
 std::array<int, features> extract(const Position &p) {
   std::array<int, features> v{};
-  terms(p, true, true, [&](int k, int x) { v[k] += x; });
+  Material material;
+  terms(p, material, true, true, [&](int k, int x) { v[k] += x; });
   return v;
 }
 int Model::score(const Position &p) const {
   int sum = 0;
-  terms(p, opt[Mobility], opt[Tactical],
+  Material material;
+  terms(p, material, opt[Mobility], opt[Tactical],
         [&](int k, int x) { sum += x * weights[k]; });
   if (active)
-    relations_for(p, active, [&](int k, int x) { sum += interaction[k] * x; });
+    relations_for(p, material, active,
+                  [&](int k, int x) { sum += interaction[k] * x; });
   return std::clamp(p.turn == Red ? sum : -sum, -27000, 27000);
 }
 int Model::order(const Position &p, Move m) const {
