@@ -24,6 +24,7 @@ struct Report {
 };
 int evaluate(const Position &);
 int exchange(const Position &, Move);
+int verify_exchange(const Position &);
 
 class Search {
 public:

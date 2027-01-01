@@ -46,9 +46,7 @@ void prepend(std::vector<Move> &pv, Move m, const std::vector<Move> &tail) {
 } // namespace
 // Bounded least-attacker estimate. Recompute rays, legs and legality
 // after every capture. No search scores or adjudications are reused.
-static int reply_gain(const Position &p, int to, int left) {
-  if (!left || !p.piece[to] || value(p.piece[to]) >= 10000)
-    return 0;
+static Move least_attacker(const Position &p, int to) {
 #ifdef XQ_TARGETED_EXCHANGE
   Move best = targeted_recapture(p, to, value);
 #else
@@ -61,14 +59,64 @@ static int reply_gain(const Position &p, int to, int left) {
       best = m;
   }
 #endif
+  return best;
+}
+static int reply_gain(const Position &p, int to, int left) {
+  if (!left || !p.piece[to] || value(p.piece[to]) >= 10000)
+    return 0;
+  Move best = least_attacker(p, to);
   return best.from < 0
              ? 0
              : std::max(0, value(p.piece[to]) -
                                reply_gain(p.after(best), to, left - 1));
 }
+// For a nonnegative limit, max(0, victim - reply) > limit is
+// equivalent to reply <= victim - limit - 1. A cheap attacker
+// can already prove the result without making the next capture.
+static bool gain_over(const Position &p, int to, int left, int limit) {
+  if (limit < 0)
+    return true;
+  const int victim = value(p.piece[to]);
+  if (!left || victim <= limit || victim >= 10000)
+    return false;
+  Move best = least_attacker(p, to);
+  if (best.from < 0)
+    return false;
+  int bound = victim - limit - 1;
+  return left == 1 || value(p.piece[best.from]) <= bound ||
+         !gain_over(p.after(best), to, left - 1, bound);
+}
+// Filter by the moving piece before constructing a temporary position.
+static bool can_lose(const Position &p, Move m, int limit) {
+  const int mover = value(p.piece[m.from]);
+  return mover > limit && mover < 10000 && gain_over(p.after(m), m.to, 5, limit);
+}
 int exchange(const Position &p, Move m) {
   return value(p.piece[m.to]) - reply_gain(p.after(m), m.to, 5);
 }
+// Diagnostic for the Python regression suite, outside the search path.
+int verify_exchange(const Position &p) {
+  auto moves = p.legal(p.turn);
+  for (auto m : moves) {
+    auto next = p.after(m);
+    int victim = value(p.piece[m.to]);
+    for (int left = 0; left <= 5; ++left) {
+      int exact = reply_gain(next, m.to, left);
+      for (int limit : {exact - 1, exact, exact + 1, 130, 399, victim - 101,
+                        victim - 1,
+                        victim, victim + 30}) {
+        bool expected = exact > limit;
+        if (gain_over(next, m.to, left, limit) != expected ||
+            (left == 5 && limit >= 0 && can_lose(p, m, limit) != expected))
+          throw std::logic_error("exchange threshold mismatch " + m.uci() +
+                                 " depth " + std::to_string(left) + " limit " +
+                                 std::to_string(limit));
+      }
+    }
+  }
+  return int(moves.size());
+}
+
 int evaluate(const Position &p) {
   int sum = 0;
   for (int i = 0; i < 90; ++i) {
@@ -205,8 +253,22 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
        (d == -1 && (probe_after_evasion || probe == ExtraQply)));
   const bool probe_stalemate =
       probe_leaf && probe == SparseStalemate && p.pieces <= 5;
+  // A shallow null-window cutoff needs a legal witness for adjudication
+  // but usually no move list. Keep the full list for a Razor mate probe.
+  const bool checked = p.in_check || last_quiet;
+  const bool cut = d > 0 && opt.prune && ply > 0 && !checked &&
+                   beta == alpha + 1 && std::abs(alpha) < 20000;
+  const bool evaluate_node =
+      d > 0 && (f[Reverse] || f[Futility] || f[Razor] || f[Improve]);
+  const int estimate = evaluate_node ? static_eval(p) : 0;
+  const bool reverse = cut && d <= 3 && f[Reverse] &&
+                       estimate >= beta + 125 * d && p.attackers > 3;
+  const bool razor = cut && d <= 2 && f[Razor] && opt.qsearch &&
+                     estimate + 300 * d < alpha;
+  const bool razor_probe = probe == RazorOnly || probe == WideOrRazor;
+  const bool witness_only = reverse || (razor && !razor_probe);
   std::vector<Move> moves;
-  if (stop_quiet)
+  if (stop_quiet || witness_only)
     any = p.has_legal();
   else if (quiet && !probe_stalemate)
     moves = probe_leaf ? p.captures_and_checks(any) : p.tactical(any);
@@ -272,34 +334,28 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   if (use_table) {
     k = key(p);
     auto e = table[k % table.size()];
-    if (e.key == k &&
-        std::find(moves.begin(), moves.end(), e.move) != moves.end()) {
-      hint = e.move;
-      ++stats.hints;
+    if (e.key == k) {
+      // Count only verified hints, even if this node will soon return.
+      if (witness_only)
+        moves = g.legal();
+      if (std::find(moves.begin(), moves.end(), e.move) != moves.end()) {
+        hint = e.move;
+        ++stats.hints;
+      }
     }
   }
   if (follow && ply < int(previous.size()))
     last = previous[ply];
   int us = p.turn;
-  const bool checked = p.in_check || last_quiet;
   int prev = g.moves().empty() ? -1 : g.moves().back().to;
-  const bool cut = opt.prune && ply > 0 && !checked && beta == alpha + 1 &&
-                   std::abs(alpha) < 20000;
-  int estimate = 0;
-  if (d > 0 && (f[Reverse] || f[Futility] || f[Razor] || f[Improve])) {
-    estimate = static_eval(p);
-    if (ply < int(static_path.size()))
-      static_path[ply] = estimate;
-    if (cut && d <= 3 && f[Reverse] && estimate >= beta + 125 * d &&
-        p.attackers > 3)
-      return estimate;
-    if (cut && d <= 2 && f[Razor] && opt.qsearch && estimate + 300 * d < alpha) {
-      // The legal list is already available. Mode 4 also probes open-window
-      // leaves, so the null-window fallback below will not probe twice.
-      if ((probe == RazorOnly || probe == WideOrRazor) && quiet_win())
-        return win - ply - 1;
-      return solve(g, 0, ply, alpha, beta, pv, false, 0);
-    }
+  if (evaluate_node && ply < int(static_path.size()))
+    static_path[ply] = estimate;
+  if (reverse)
+    return estimate;
+  if (razor) {
+    if (razor_probe && quiet_win())
+      return win - ply - 1;
+    return solve(g, 0, ply, alpha, beta, pv, false, 0);
   }
   bool improving = ply >= 2 && ply < int(static_path.size()) &&
                    estimate > static_path[ply - 2];
@@ -335,8 +391,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                 (m.to == prev ? o[Recapture] : 0);
         if (f[CaptureHistory])
           merit += take_history[us][m.from][m.to];
-        if (f[SEEOrder] && value(p.piece[m.from]) > value(p.piece[m.to]) &&
-            exchange(p, m) < 0)
+        if (f[SEEOrder] && can_lose(p, m, value(p.piece[m.to])))
           merit -= 52000;
         if (f[KExchange] && m.to == prev)
           merit += 24000;
@@ -373,7 +428,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
           merit += 1200;
         if (f[QuietSEE] && d > 0 &&
             (m == killers[std::min(ply, 511)] || merit > 0) &&
-            exchange(p, m) < -130)
+            can_lose(p, m, 130))
           merit -= 5000;
       }
       if (!ply && m != last && m != hint) {
@@ -436,8 +491,8 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
         // after a short sequence of legal recaptures.
         const bool gain = t[QCount] == 2 && f[QRecap] && d == -2 &&
                           m.to != prev && value(victim) >= value('n') &&
-                          reply_gain(g.position(), m.to, 3) + value('p') <
-                              value(victim);
+                          !gain_over(g.position(), m.to, 3,
+                                     value(victim) - value('p') - 1);
         skip =
             (late && o[Delta] > 0 && best + value(victim) + o[Delta] < alpha) ||
             (f[QRecap] && d <= -2 && m.to != prev && !gain) ||
@@ -445,10 +500,10 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
              (t[QCount] ? captures_searched >= 2 : index > 2)) ||
             (f[QFutility] && stand + value(victim) + 85 < alpha);
         if (!skip && f[QReject] && value(mover) > value(victim))
-          skip = reply_gain(g.position(), m.to, 5) > value(victim) + 30;
+          skip = gain_over(g.position(), m.to, 5, value(victim) + 30);
         if (!skip && f[QSafety] && d < 0 && m.to != prev &&
             value(mover) >= value(victim))
-          skip = reply_gain(g.position(), m.to, 2) >= value(victim);
+          skip = gain_over(g.position(), m.to, 2, value(victim) - 1);
       } else if (late && ply > 0 && !victim && !protected_move) {
         // In count mode, captures and checking moves consume no quiet slots.
         const int rank = count_quiets ? quiets_searched + 1 : index;
@@ -457,7 +512,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
             (f[LMP] && d <= 2 && rank > 4 + 4 * d * d && beta == alpha + 1) ||
             (t[QuietTail] && d == 1 && rank > t[QuietTail]) ||
             (f[Drop] && d == 1 && index > 6 && value(mover) >= 400 &&
-             reply_gain(g.position(), m.to, 1) >= 400);
+             gain_over(g.position(), m.to, 1, 399));
       }
     }
     if (skip && g.adjudicate(g.position().has_legal()).result == "*") {
@@ -509,7 +564,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       const int threshold = mode == 3 && index > 3 ? 1 : 0;
       // The recapture gain cannot exceed the value of the moving piece.
       if (value(victim) - value(mover) < threshold &&
-          value(victim) - reply_gain(g.position(), m.to, 5) < threshold)
+          gain_over(g.position(), m.to, 5, value(victim) - threshold))
         reduction = 1;
     }
     int s = 0;
