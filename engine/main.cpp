@@ -37,6 +37,7 @@ int main(int argc, char **argv) {
                      "option name MultiPV type spin default 1 min 1 max 128\n"
                      "option name Ordering type check default true\n"
                      "option name Table type check default true\n"
+                     "option name FastReply type check default false\n"
                      "option name QSearch type check default true\nuciok\n";
       } else if (op == "isready")
         std::cout << "readyok\n";
@@ -57,6 +58,8 @@ int main(int argc, char **argv) {
           defaults.ordering = val == "true";
         else if (key == "Table")
           defaults.table = val == "true";
+        else if (key == "FastReply")
+          defaults.fast_reply = val == "true";
         else if (key == "QSearch")
           defaults.qsearch = val == "true";
         else
@@ -101,6 +104,7 @@ int main(int argc, char **argv) {
           else if (key == (red ? "winc" : "binc"))
             inc = std::stoi(val);
         }
+        l.fast_reply = defaults.fast_reply && !bounded && left >= 0 && l.multi == 1;
         if (left >= 0)
           l.millis = std::max(1, std::min(left - 50, left / 28 + 3 * inc / 4));
         if (!bounded && !l.millis)

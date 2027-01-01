@@ -41,6 +41,37 @@ class Workflow(unittest.TestCase):
                 self.assertIn(think(u, r, r.legal(), "go movetime 10")[0], r.legal())
             self.assertEqual(u.proc.returncode, 0)
 
+    def test_fast_reply_only_on_unrestricted_game_clock(self):
+        exe = Path(native).with_name("b0")
+        forced = Referee(B)
+        forced.push("a4e4")
+        self.assertEqual(forced.legal(), ["b6e6"])
+        clock = "go wtime 10000 btime 10000 winc 100 binc 100"
+        with UCI([exe, "--model", "models/dev595/s70.txt"]) as u:
+            u.new_game()
+            u.configure(FastReply=True)
+            m, info = think(u, forced, forced.legal(), clock)
+            self.assertEqual((m, info["depth"], info["nodes"]), ("b6e6", 1, 2))
+            for cmd in ("go nodes 2000", clock + " nodes 2000"):
+                _, info = think(u, forced, forced.legal(), cmd)
+                self.assertEqual(info["nodes"], 2000)
+            for cmd in ("go depth 3", clock + " depth 3"):
+                _, info = think(u, forced, forced.legal(), cmd)
+                self.assertEqual(info["depth"], 3)
+            # MultiPV and explicit movetime remain analysis requests.
+            _, info = think(u, forced, forced.legal(), "go movetime 50")
+            self.assertGreater(info["nodes"], 2)
+            u.configure(MultiPV=2)
+            _, info = think(u, forced, forced.legal(), clock)
+            self.assertGreater(info["nodes"], 2)
+            u.configure(MultiPV=1)
+            start = Referee()
+            _, info = think(u, start, start.legal(), clock)
+            self.assertGreater(info["depth"], 1)
+            u.configure(FastReply=False)
+            _, info = think(u, forced, forced.legal(), clock)
+            self.assertGreater(info["nodes"], 2)
+
     def test_solved_before_limit(self):
         g = Game("4P4/3kC4/9/9/9/2B3B2/9/9/9/4K4 b - - 118 154")
         row = probe(Search(), g, 32000, "test", 0, "fast")

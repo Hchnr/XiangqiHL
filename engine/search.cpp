@@ -588,6 +588,10 @@ Report Search::run(Game g, Limits l) {
   stats = {};
   previous.clear();
   const auto roots = g.legal();
+  // A genuine forced reply needs no further root comparison. Still finish
+  // one iteration to adjudicate the history and produce a normal score/PV.
+  if (l.fast_reply && roots.size() == 1 && l.only.from < 0)
+    l.depth = 1;
   working.reserve(roots.size());
   stop = Clock::now() + std::chrono::milliseconds(l.millis);
   std::vector<Move> pv;
