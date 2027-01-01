@@ -92,6 +92,8 @@ constexpr int v9size = v8size + context_bins;
 // Optional v10 material matchup: rooks, horses + cannons, up to two
 // pawns, and the opposing advisors + elephants.
 constexpr int balance_bins = 3 * 5 * 3 * 5, v10size = v9size + balance_bins;
+// Optional v11 zero-window probes for unreduced root alternatives.
+constexpr int v11size = v10size + 1;
 std::array<int, 2> balance_indices(const Position &);
 struct QuietMap {
   std::array<uint8_t, 90> friends, enemy;
@@ -113,7 +115,7 @@ struct Model {
   std::array<int, SelectivitySize> selectivity{};
   std::array<int, context_bins> context{};
   std::array<int, balance_bins> balance{};
-  bool use_balance = false;
+  bool use_balance = false, root_pvs = false;
   bool safety_order = false, contact_order = false;
   int active = 0;
   bool directional = false;

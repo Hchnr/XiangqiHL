@@ -450,7 +450,7 @@ void Model::set(const std::vector<int> &v) {
   }
   if (v.size() != v4size && v.size() != v5size && v.size() != v6size &&
       v.size() != v7size && v.size() != v8size && v.size() != v9size &&
-      v.size() != v10size)
+      v.size() != v10size && v.size() != v11size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -483,8 +483,11 @@ void Model::set(const std::vector<int> &v) {
         s[QuietCount] < 0 || s[QuietCount] > 1)
       throw std::invalid_argument("search selectivity");
   }
+  if (v.size() == v11size && v[v10size] != 0 && v[v10size] != 1)
+    throw std::invalid_argument("root pvs");
   *this = Model{};
   enabled = true;
+  root_pvs = v.size() == v11size && v[v10size];
   if (v.size() != v4size) {
     auto it = v.begin() + v4size;
     std::copy_n(it, Methods, use.begin());
@@ -508,7 +511,7 @@ void Model::set(const std::vector<int> &v) {
       std::copy_n(v.begin() + v6size, ExperimentSize, experiment.begin());
     if (v.size() >= v8size)
       std::copy_n(v.begin() + v7size, SelectivitySize, selectivity.begin());
-    if (v.size() == v10size) {
+    if (v.size() >= v10size) {
       std::copy_n(v.begin() + v9size, balance_bins, balance.begin());
       use_balance = std::any_of(balance.begin(), balance.end(),
                                 [](int n) { return n != 0; });
