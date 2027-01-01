@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import json
 import os
+from multiprocessing import Pool, Queue
 from pathlib import Path
 
 from bench import batch
@@ -36,9 +37,36 @@ def summarize(ops, records):
     return result
 
 
-def run(root, trial, parent, cpu):
-    if cpu not in os.sched_getaffinity(0):
-        raise ValueError("choose one available CPU for fixed-node play")
+def init_worker(queue):
+    cpu = queue.get()
+    os.sched_setaffinity(0, {cpu})
+    batch.cores = [cpu, cpu]  # Alternating turns, fixed-node search.
+
+
+def family(task):
+    i, op, dest, commands, expected = task
+    result = {}
+    for role in ROLES[:: 1 if i % 2 == 0 else -1]:
+        key = f"{role}-{i:03}"
+        if expected is not None and expected[role] != digest(dest / f"{key}.gz"):
+            raise ValueError(f"changed pair {key}")
+        pair, sha = work((op, key, dest, commands), roles=[role, "pika"], mode=BUDGET)
+        if any("failure" in g for g in pair["games"]):
+            raise RuntimeError(f"inspect failed pair {key}")
+        # Keep full traces on disk. The parent only needs results and real moves
+        # to calculate scores and the count of distinct swapped games.
+        games = [dict(result=g["result"], moves=g["moves"]) for g in pair["games"]]
+        result[role] = (dict(family=pair["family"], games=games), sha)
+    return result
+
+
+def run(root, trial, parent, cpus):
+    if (
+        not cpus
+        or len(cpus) != len(set(cpus))
+        or not set(cpus) <= os.sched_getaffinity(0)
+    ):
+        raise ValueError("choose distinct available CPUs for fixed-node play")
     pk = Path(os.environ["PK"]).resolve()
     a = Path("models/dev595/s46.txt").resolve()
     b = Path("models/hl600/selected.txt").resolve()
@@ -63,7 +91,6 @@ def run(root, trial, parent, cpu):
     commands = dict(
         Trial=[str(trial), "--model", str(a)], R595=[str(parent), "--model", str(b)]
     )
-    batch.cores = [cpu, cpu]  # Fixed nodes with alternating turns.
     with (dest / "writer.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         manifest = dest / "manifest.json"
@@ -85,21 +112,23 @@ def run(root, trial, parent, cpu):
         records = {role: [] for role in ROLES}
         report = dest / "report.json"
         previous = json.loads(report.read_bytes()) if report.exists() else None
+        queue = Queue()
+        for cpu in cpus:
+            queue.put(cpu)
+        tasks = []
         for i, op in enumerate(ops):
-            for role in ROLES[:: 1 if i % 2 == 0 else -1]:
-                key = f"{role}-{i:03}"
-                if previous and previous[role]["files"][i] != digest(
-                    dest / f"{key}.gz"
-                ):
-                    raise ValueError(f"changed pair {key}")
-                pair, sha = work(
-                    (op, key, dest, commands), roles=[role, "pika"], mode=BUDGET
-                )
-                if any("failure" in g for g in pair["games"]):
-                    raise RuntimeError(f"inspect failed pair {key}")
-                records[role].append((pair, sha))
-            if (i + 1) % 8 == 0:
-                print(i + 1, "families checked", flush=True)
+            expected = (
+                None
+                if previous is None
+                else {role: previous[role]["files"][i] for role in ROLES}
+            )
+            tasks.append((i, op, dest, commands, expected))
+        with Pool(len(cpus), initializer=init_worker, initargs=(queue,)) as pool:
+            for n, row in enumerate(pool.imap(family, tasks, chunksize=1), 1):
+                for role in ROLES:
+                    records[role].append(row[role])
+                if n % 8 == 0:
+                    print(n, "families checked", flush=True)
         if frozen != [digest(p) for p in paths] or any(
             digest(pk / name) != sha for name, sha in HASHES.items()
         ):
@@ -118,6 +147,6 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("trial", type=Path)
     parser.add_argument("--parent", type=Path, default=Path("build6/b0"))
-    parser.add_argument("--cpu", type=int, required=True)
+    parser.add_argument("--cpu", type=int, required=True, nargs="+")
     args = parser.parse_args()
     run(args.root.resolve(), args.trial.resolve(), args.parent.resolve(), args.cpu)

@@ -2,12 +2,39 @@
 
 from importlib.util import find_spec
 import unittest
+from unittest.mock import patch
 
 from arena.referee import START, Referee
 from tune import calibrate, timed
 
 
 class Calibration(unittest.TestCase):
+    def test_family_order_and_small_results(self):
+        def stub(task, *, roles, mode):
+            op, key, _, _ = task
+            self.assertEqual(roles, [key.split("-")[0], "pika"])
+            self.assertEqual(mode, calibrate.BUDGET)
+            return (
+                dict(
+                    family=op["family_id"],
+                    games=[
+                        dict(result=r, moves=[r], trace=["large"])
+                        for r in ("1-0", "0-1")
+                    ],
+                ),
+                "digest",
+            )
+
+        with patch.object(calibrate, "work", side_effect=stub):
+            for i, order in enumerate((timed.ROLES, timed.ROLES[::-1])):
+                result = calibrate.family((i, dict(family_id="one"), None, None, None))
+                self.assertEqual(list(result), order)
+                for pair, sha in result.values():
+                    self.assertEqual((pair["family"], sha), ("one", "digest"))
+                    self.assertNotIn("trace", pair["games"][0])
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            calibrate.run(None, None, None, [1, 1])
+
     def test_node_commands(self):
         moves = ["b0c2", "b9c7", "c2b0", "c7b9"] * 2
         ref = Referee()
