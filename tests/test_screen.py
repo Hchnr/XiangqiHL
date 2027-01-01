@@ -1,3 +1,4 @@
+import csv
 from pathlib import Path
 import unittest
 
@@ -180,6 +181,33 @@ class FixedOpponent(unittest.TestCase):
         g["result"] = "*"
         with self.assertRaisesRegex(ValueError, "incomplete game"):
             verify_record(data, NEXT, tasks)
+
+    def test_published_results(self):
+        _, recipes = variants()
+        with Path("bench/dev595.csv").open(newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(len(rows), 68)
+        for i, row in enumerate(rows):
+            self.assertEqual(row["id"], f"S{i:02}")
+            self.assertEqual(row["model_sha256"], identity(recipes[i][1]))
+            self.assertEqual(row["setting"], recipes[i][0])
+            self.assertEqual(row["opponent"], "R595" if i < NEXT else "S46")
+            for prefix, n in (("screen_", 128), ("anchor_", 32)):
+                w, d, l = (int(row[prefix + col]) for col in ("w", "d", "l"))
+                self.assertEqual(w + d + l, n)
+                expected = (w + d / 2) / n
+                self.assertEqual(float(row[prefix + "score"]), expected)
+                self.assertEqual(
+                    float(row[prefix + "red"]) + float(row[prefix + "black"]),
+                    2 * expected,
+                )
+                self.assertIn(int(row[prefix + "different"]), range(n // 2 + 1))
+            passes = (
+                int(row["screen_different"]) > 0
+                and float(row["screen_score"]) >= 0.546875
+                and float(row["anchor_score"]) >= 0.4375
+            )
+            self.assertEqual(int(row["passed"]), int(passes))
 
     def test_rank_complete_slate_only(self):
         results = {i: dict(passed=False) for i in REFINEMENTS}
