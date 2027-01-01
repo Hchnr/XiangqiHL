@@ -64,3 +64,32 @@ class FastReply(unittest.TestCase):
                 ) as play:
                     reply.run(root, binary, 1, "confirm")
                     self.assertEqual(play.call_count, count)
+
+    def test_builds_require_distinct_binaries_and_their_own_pool(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pool = root / "pools.json"
+            pool.write_bytes(encoded({}))
+            new, old = root / "native", root / "release"
+            new.write_bytes(b"same search")
+            old.write_bytes(new.read_bytes())
+            with patch.object(reply, "BUILD_SHA", digest(pool)):
+                with self.assertRaisesRegex(ValueError, "different binaries"):
+                    reply.run(root, new, 1, "smoke", baseline=old)
+                with self.assertRaisesRegex(ValueError, "unexpected opening pool"):
+                    reply.run(root, new, 1, "smoke")
+                old.write_bytes(b"baseline")
+
+                def stage(pools, dest, commands, paths, hashes, n, stages, **kw):
+                    self.assertEqual(paths[:2], [new, old])
+                    self.assertEqual(hashes, [digest(path) for path in paths])
+                    self.assertIsNone(kw["options"])
+                    a, b = (commands[role] for role in kw["roles"])
+                    self.assertEqual((a[0], b[0]), (str(new), str(old)))
+                    self.assertEqual(a[1:], b[1:])
+                    self.assertEqual(stages, ["smoke"])
+                    (dest / "smoke.json").write_bytes(encoded(dict(score=0.5)))
+
+                with patch.object(timed, "run_stages", side_effect=stage) as play:
+                    reply.run(root, new, 1, "confirm", baseline=old)
+                    play.assert_called_once()
