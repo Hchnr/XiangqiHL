@@ -1,0 +1,235 @@
+"""Single-host, resumable 10+0.1 UCI comparison with the original R595 build."""
+
+import argparse
+import fcntl
+import gzip
+import json
+import os
+from multiprocessing import Pool, Queue
+from pathlib import Path
+
+import xq_native as xq
+from arena.uci import UCI
+from bench import batch
+from bench.archive import digest, encoded
+from bench.confirm import check
+from learn.duel import aggregate, score
+from learn.model import identity
+from learn.run import save
+from tools.confirm600 import (
+    BUILD_SHA,
+    CLOCK,
+    model_bytes,
+    pieces_of,
+    play,
+    resample,
+    write_once,
+)
+from tune.openings import SHA, SIZES
+from tune.recipes import PARENT, read, variants
+from tune.retest import BLOCKS, COUNT, config, summarize, validate
+
+STAGES = ("smoke", "pre", "confirm")
+ROLES = ["Trial", "R595"]
+
+
+def connect(stack, role, cpu, mib, commands):
+    argv = ["taskset", "-c", str(cpu), *commands[role]]
+    u = stack.enter_context(UCI(argv, timeout=45))
+    expected = "XiangqiHL HL v0.0.6" if role == "Trial" else "XiangqiHL HL v0.0.5"
+    if u.name != expected:
+        raise ValueError(f"{role}: got {u.name!r}, expected {expected!r}")
+    u.configure(Hash=mib)
+    u.new_game()
+    return u
+
+
+def select(root, pools):
+    """Choose once on disjoint 4k games. Timed results cannot change this choice."""
+    _, recipes = variants()
+    reports = {}
+    for slot, block in BLOCKS.items():
+        folder = root / f"retest{slot:02}"
+        cfg = json.loads((folder / "config.json").read_bytes())
+        report = json.loads((folder / "report.json").read_bytes())
+        path = folder / "pairs.gz"
+        label, v = recipes[slot]
+        if (
+            cfg != config(root, slot, label, v)
+            or (folder / "trial.txt").read_bytes() != model_bytes(v)
+            or digest(path) != report["pairs_sha"]
+        ):
+            raise ValueError(f"unexpected validation inputs: {slot}")
+        pairs = json.loads(gzip.decompress(path.read_bytes()))
+        ops = pools["screen"][64 * block : 64 * block + COUNT]
+        if len(ops) != COUNT or len(pairs) != COUNT:
+            raise ValueError("incomplete validation pairs")
+        for op, p in zip(ops, pairs, strict=True):
+            validate(op, p)
+        if report != summarize(ops, pairs, path):
+            raise ValueError(f"unexpected validation pairs: {slot}")
+        reports[slot] = report
+    winner = max(sorted(reports), key=lambda s: reports[s]["score"])
+    if reports[winner]["score"] <= 0.5:
+        raise ValueError("no candidate ahead on the independent 4k development games")
+    return winner, recipes[winner][1], reports
+
+
+def verify(op, key, games):
+    if [g["color"] for g in games] != ["w", "b"]:
+        raise ValueError("incomplete swapped pair")
+    for i, g in enumerate(games):
+        if (
+            g["engine_ids"] != ROLES[:: 1 if i == 0 else -1]
+            or g["pair_id"] != key
+            or g["family_id"] != op["family_id"]
+            or g["seed"] != op["seed"]
+            or g["moves"][: g["prefix"]] != op["moves"]
+            or g["clock"] != list(CLOCK)
+        ):
+            raise ValueError(f"bad game header {key}")
+        check(g)
+    return dict(family=op["family_id"], games=games)
+
+
+def work(task):
+    op, key, directory, commands = task
+    path = directory / f"{key}.gz"
+    if not path.exists():
+        colors = "wb" if op["seed"] % 2 else "bw"
+        games = [
+            play(op, key, color, "timed", batch.cores, ROLES, commands, connect=connect)
+            for color in colors
+        ]
+        games.sort(key=lambda g: g["color"] != "w")
+        save(path, gzip.compress(encoded(games), compresslevel=2, mtime=0))
+    games = json.loads(gzip.decompress(path.read_bytes()))
+    pair = verify(op, key, games)
+    return pair, digest(path)
+
+
+def summary(ops, records):
+    pairs, digests = zip(*records)
+    values = [sum(score(g, c) for c, g in enumerate(p["games"])) / 2 for p in pairs]
+    lo, lower, hi = resample(values, pieces_of(ops), [0.025, 0.05, 0.975])
+    nodes = [0, 0]
+    moves = [0, 0]
+    faults = 0
+    for pair in pairs:
+        for c, g in enumerate(pair["games"]):
+            faults += "failure" in g
+            for ply, t in enumerate(g["trace"], g["prefix"]):
+                role = (ply % 2) ^ c
+                nodes[role] += t["nodes"]
+                moves[role] += 1
+    return dict(
+        **aggregate(pairs),
+        lower95=lower,
+        ci95=[lo, hi],
+        faults=faults,
+        nodes=nodes,
+        moves=moves,
+        files=list(digests),
+    )
+
+
+def preflight(dest):
+    """Never regenerate the inputs to a published stage or relabel orphan games."""
+    if not (dest / "manifest.json").exists() and (
+        any(dest.glob("*.gz")) or any(dest.glob("*.json"))
+    ):
+        raise ValueError("timed archive has no manifest")
+    for stage in STAGES:
+        report = dest / f"{stage}.json"
+        if report.exists():
+            hashes = json.loads(report.read_bytes())["files"]
+            if len(hashes) != SIZES[stage]:
+                raise ValueError(f"incomplete {stage} report")
+            for i, sha in enumerate(hashes):
+                path = dest / f"{stage}-{i:03}.gz"
+                if not path.is_file() or digest(path) != sha:
+                    raise ValueError(f"published pair lost or changed: {path}")
+
+
+def run(root, trial, parent, workers, stages):
+    if digest(root / "pools.json") != SHA or digest(parent) != BUILD_SHA:
+        raise ValueError("expected the frozen opening pool and original build6/b0")
+    pools = json.loads((root / "pools.json").read_bytes())
+    slot, v, reports = select(root, pools)
+    base = Path("models/hl600/selected.txt").resolve()
+    read(base, PARENT)
+    dest = root / "timed"
+    dest.mkdir(exist_ok=True)
+    with (dest / "writer.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        preflight(dest)
+        candidate = dest / "trial.txt"
+        write_once(candidate, model_bytes(v))
+        commands = dict(
+            Trial=[str(trial), "--model", str(candidate)],
+            R595=[str(parent), "--model", str(base)],
+        )
+        binaries = [trial, parent, candidate, base, Path(xq.__file__)]
+        frozen = [digest(p) for p in binaries]
+        cfg = dict(
+            slot=slot,
+            model=identity(v),
+            parent=PARENT,
+            files=frozen,
+            pools=SHA,
+            clock=CLOCK,
+            reports=reports,
+            stages=STAGES,
+            host=os.uname().nodename,
+            roles=ROLES,
+        )
+        write_once(dest / "manifest.json", cfg)
+        cpus = batch.slots()
+        if workers < 1 or 2 * workers > len(cpus):
+            raise ValueError("each match needs two CPU slots")
+        queue = Queue()
+        for i in range(workers):
+            queue.put(cpus[2 * i : 2 * i + 2])
+        with Pool(workers, initializer=batch.init, initargs=(queue,)) as pool:
+            for stage in STAGES[: STAGES.index(stages) + 1]:
+                ops = pools[stage]
+                if len(ops) != SIZES[stage]:
+                    raise ValueError(stage)
+                tasks = [
+                    (op, f"{stage}-{i:03}", dest, commands) for i, op in enumerate(ops)
+                ]
+                rows = []
+                for record in pool.imap(work, tasks, chunksize=1):
+                    rows.append(record)
+                    if len(rows) % 8 == 0:
+                        print(stage, len(rows), "pairs checked", flush=True)
+                if frozen != [digest(p) for p in binaries]:
+                    raise ValueError("binary or model changed during timed play")
+                result = summary(ops, rows)
+                write_once(dest / f"{stage}.json", result)
+                print(
+                    stage, {k: v for k, v in result.items() if k != "files"}, flush=True
+                )
+                if result["faults"]:
+                    raise RuntimeError(
+                        "faults during timed play; inspect archived pairs"
+                    )
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("assertions required")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("trial", type=Path)
+    parser.add_argument("--parent", type=Path, default=Path("build6/b0"))
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--through", choices=STAGES, default="smoke")
+    args = parser.parse_args()
+    run(
+        args.root.resolve(),
+        args.trial.resolve(),
+        args.parent.resolve(),
+        args.workers,
+        args.through,
+    )
