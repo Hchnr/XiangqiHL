@@ -129,6 +129,71 @@ void terms(const Position &p, Material &material, bool mobility, bool tactical,
       add(371, sign * own[3]);
   }
 }
+// Geometric control ignores pins. A cannon controls destinations beyond
+// its screen, whereas its ordinary non-capturing moves stop before it.
+constexpr int tier[] = {5, 3, 4, 1, 2, 2, 6};
+
+template <bool include_empty, class Visit>
+void control(const Position &p, int i, int t, Visit visit) {
+  const auto &b = p.piece;
+  int x = i % 9, y = i / 9;
+  const int step = b[i] >= 'a' ? -1 : 1;
+  const int adv = step == 1 ? y : 9 - y;
+  auto at = [&](int dx, int dy) {
+    if (on(x + dx, y + dy) && (include_empty || b[i + dx + 9 * dy]))
+      visit(i + dx + 9 * dy);
+  };
+  if (t == 0 || t == 2) {
+    if constexpr (include_empty) {
+      for (int j = 0; j < 4; ++j) {
+        int screens = t == 2;
+        for (int f = x + files[j], r = y + ranks[j]; on(f, r);
+             f += files[j], r += ranks[j]) {
+          int dst = r * 9 + f;
+          if (!screens)
+            visit(dst);
+          if (b[dst]) {
+            if (!screens)
+              break;
+            --screens;
+          }
+        }
+      }
+    } else {
+      p.rays(i, [&](int a, int next, int, int) {
+        int dst = t == 0 ? a : next;
+        if (dst >= 0)
+          visit(dst);
+      });
+    }
+  } else if (t == 1) {
+    for (const auto &[dx, dy] : horse)
+      if (on(x + dx, y + dy) && !b[i + dx / 2 + 9 * (dy / 2)])
+        at(dx, dy);
+  } else if (t == 3) {
+    at(0, step);
+    if (adv >= 5) {
+      at(1, 0);
+      at(-1, 0);
+    }
+  } else if (t == 4 || t == 5) {
+    const int h = t == 4 ? 1 : 2;
+    for (int dx : {-h, h})
+      for (int dy : {-h, h}) {
+        if (!on(x + dx, y + dy))
+          continue;
+        if (t == 4 && adv + step * dy <= 2 && std::abs(x + dx - 4) <= 1)
+          at(dx, dy);
+        if (t == 5 && adv + step * dy <= 4 && !b[i + dx / 2 + 9 * (dy / 2)])
+          at(dx, dy);
+      }
+  } else {
+    for (int j = 0; j < 4; ++j)
+      if (adv + step * ranks[j] <= 2 && std::abs(x + files[j] - 4) <= 1)
+        at(files[j], ranks[j]);
+  }
+}
+
 // Red-centric signed features. Only construct the dependency groups with
 // nonzero weights when evaluating a deployed model.
 template <class Add>
@@ -208,49 +273,12 @@ void relations_for(const Position &p, const Material &material, int mask,
     // Geometric support is a feature only. Pinned recaptures are checked
     // separately by the legal exchange search.
     auto hit = [&](int j) {
-      if (!b[j])
-        return;
       ++ctrl[u][j];
       if (!cheapest[u][j] || cost[t] < cheapest[u][j])
         cheapest[u][j] = cost[t];
       add(((b[j] >= 'a') == u ? 399 : 448) + 7 * t + kind(b[j]), sgn);
     };
-    auto at = [&](int a, int d) {
-      if (on(x + a, y + d))
-        hit(i + a + 9 * d);
-    };
-    if (t == 0 || t == 2) {
-      p.rays(i, [&](int a, int b, int, int) {
-        int dst = t == 0 ? a : b;
-        if (dst >= 0)
-          hit(dst);
-      });
-    } else if (t == 1) {
-      for (auto const &[a, d] : horse)
-        if (on(x + a, y + d) && !b[i + a / 2 + 9 * (d / 2)])
-          hit(i + a + 9 * d);
-    } else if (t == 3) {
-      at(0, step);
-      if (adv >= 5) {
-        at(1, 0);
-        at(-1, 0);
-      }
-    } else if (t == 5 || t == 4) {
-      int h = t == 5 ? 2 : 1;
-      for (int a : {-h, h})
-        for (int d : {-h, h}) {
-          if (!on(x + a, y + d))
-            continue;
-          if (t == 5 && (adv + step * d > 4 || b[i + a / 2 + 9 * (d / 2)]))
-            continue;
-          if (t == 4 && (adv + step * d > 2 || std::abs(x + a - 4) > 1))
-            continue;
-          hit(i + a + 9 * d);
-        }
-    } else
-      for (int j = 0; j < 4; ++j)
-        if (adv + step * ranks[j] <= 2 && std::abs(x + files[j] - 4) <= 1)
-          at(files[j], ranks[j]);
+    control<false>(p, i, t, hit);
   }
   if (mask & 4)
     for (int k = 0; k < n; ++k) {
@@ -272,6 +300,47 @@ void relations_for(const Position &p, const Material &material, int mask,
     }
 }
 } // namespace
+void QuietMap::prepare(const Position &p) {
+  friends.fill(0);
+  enemy.fill(0);
+  for_each_piece(p, [&](int i, int, int) {
+    char c = p.piece[i];
+    int t = kind(c);
+    if ((c >= 'a') == (p.turn == Black))
+      control<true>(p, i, t, [&](int j) { ++friends[j]; });
+    else
+      control<true>(p, i, t, [&](int j) {
+        if (!enemy[j] || tier[t] < enemy[j])
+          enemy[j] = tier[t];
+      });
+  });
+}
+
+std::array<int, 2> QuietMap::safety(const Position &p, Move m) const {
+  const int t = kind(p.piece[m.from]);
+  // Every legal quiet mover except a cannon controls its own destination.
+  // Subtract that contribution. Other rays and legs use the original board.
+  return {14 * t + 2 * enemy[m.from] + (friends[m.from] > 0),
+          98 + 14 * t + 2 * enemy[m.to] + (friends[m.to] > (t != 2))};
+}
+
+std::array<int, 2> contacts(const Position &p, Move m) {
+  const auto next = p.after(m);
+  int t = kind(p.piece[m.from]);
+  int first = 0, second = 0, support = 0;
+  control<false>(next, m.to, t, [&](int j) {
+    char target = next.piece[j];
+    int rank = tier[kind(target)];
+    if ((target >= 'a') == (p.turn == Black))
+      support = std::max(support, rank);
+    else if (rank > first) {
+      second = first;
+      first = rank;
+    } else
+      second = std::max(second, rank);
+  });
+  return {196 + 49 * t + 7 * first + second, 539 + 7 * t + support};
+}
 std::array<int, relations> describe(const Position &p) {
   std::array<int, relations> x{};
   Material material;
@@ -328,7 +397,7 @@ void Model::set(const std::vector<int> &v) {
     return;
   }
   if (v.size() != v4size && v.size() != v5size && v.size() != v6size &&
-      v.size() != v7size && v.size() != v8size)
+      v.size() != v7size && v.size() != v8size && v.size() != v9size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -355,7 +424,7 @@ void Model::set(const std::vector<int> &v) {
         e[SearchedPenalty] < 0 || e[SearchedPenalty] > 1)
       throw std::invalid_argument("search experiment");
   }
-  if (v.size() == v8size) {
+  if (v.size() >= v8size) {
     auto s = v.begin() + v7size;
     if (s[CaptureReduction] < 0 || s[CaptureReduction] > 3 ||
         s[QuietCount] < 0 || s[QuietCount] > 1)
@@ -384,8 +453,15 @@ void Model::set(const std::vector<int> &v) {
       std::copy_n(v.begin() + v5size, TuningSize, tuning.begin());
     if (v.size() >= v7size)
       std::copy_n(v.begin() + v6size, ExperimentSize, experiment.begin());
-    if (v.size() == v8size)
+    if (v.size() >= v8size)
       std::copy_n(v.begin() + v7size, SelectivitySize, selectivity.begin());
+    if (v.size() == v9size) {
+      std::copy_n(v.begin() + v8size, context_bins, context.begin());
+      auto used = [](int n) { return n != 0; };
+      auto split = context.begin() + safety_bins;
+      safety_order = std::any_of(context.begin(), split, used);
+      contact_order = std::any_of(split, context.end(), used);
+    }
   }
   std::copy_n(v.begin(), Options, opt.begin());
   std::copy_n(v.begin() + Options, features, weights.begin());

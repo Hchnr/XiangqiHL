@@ -317,6 +317,9 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   if (tuned && opt.ordering && moves.size() > 1) {
     // 2*(17 rook + 17 cannon + 8 horse + 4 elephant + 4 advisor)
     // + 5*3 soldier + 4 general is an upper bound before blocking.
+    QuietMap map;
+    if (model.safety_order)
+      map.prepare(p);
     std::array<int, 119> scores;
     if (moves.size() > scores.size())
       throw std::logic_error("too many moves for a Xiangqi position");
@@ -339,6 +342,14 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
           merit += 24000;
       } else {
         merit = model.order(p, m);
+        if (model.safety_order) {
+          auto [from, to] = map.safety(p, m);
+          merit += model.context[from] + model.context[to];
+        }
+        if (model.contact_order) {
+          auto [attack, support] = contacts(p, m);
+          merit += model.context[attack] + model.context[support];
+        }
         if (o[History])
           merit += history[us][m.from][m.to];
         if (ply < int(killers.size()) && m == killers[ply])

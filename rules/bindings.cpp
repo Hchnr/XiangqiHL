@@ -49,6 +49,21 @@ PYBIND11_MODULE(xq_native, m) {
   m.def("roundtrip", [](std::string s) { return Move::parse(s).uci(); });
   m.def("features", [](const Game &g) { return extract(g.position()); });
   m.def("relations", [](const Game &g) { return describe(g.position()); });
+  m.attr("CONTEXT_BINS") = context_bins;
+  m.def("quiet_context", [](const Game &g) {
+    const auto &p = g.position();
+    QuietMap map;
+    map.prepare(p);
+    py::dict out;
+    for (Move move : g.legal()) {
+      if (p.piece[move.to])
+        continue;
+      auto [from, to] = map.safety(p, move);
+      auto [attack, support] = contacts(p, move);
+      out[py::str(move.uci())] = py::make_tuple(from, to, attack, support);
+    }
+    return out;
+  });
   m.def("direction",
         [](char c, std::string m) { return direction(c, Move::parse(m)); });
   m.def("bin", &bin);
