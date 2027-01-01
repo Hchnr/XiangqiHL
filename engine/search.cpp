@@ -216,10 +216,10 @@ bool Search::forced_mate(const Game &g, const std::vector<Move> &moves,
       // positions have a legal witness, but either may end the game.
       Game line = g;
       line.advance(m);
-      if (line.adjudicate(true).result != "*")
+      if (line.adjudicate(true))
         break;
       line.advance(evasions.front());
-      if (line.adjudicate(true).result != "*")
+      if (line.adjudicate(true))
         break;
       visit(true);
       pv = {m, evasions.front(), finish};
@@ -290,11 +290,10 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     moves = g.legal();
     any = !moves.empty();
   }
-  auto v = g.adjudicate(any);
-  if (v.result != "*") {
-    if (v.result == "1/2-1/2")
+  if (auto v = g.adjudicate(any)) {
+    if (v->result == "1/2-1/2")
       return 0;
-    return ((v.result == "1-0") == (p.turn == Red)) ? win - ply : ply - win;
+    return ((v->result == "1-0") == (p.turn == Red)) ? win - ply : ply - win;
   }
   if (!ply && opt.only.from >= 0) {
     if (std::find(moves.begin(), moves.end(), opt.only) == moves.end())
@@ -536,7 +535,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
              gain_over(g.position(), m.to, 1, 399));
       }
     }
-    if (skip && g.adjudicate(g.position().has_legal()).result == "*") {
+    if (skip && !g.adjudicate(g.position().has_legal())) {
       g.pop();
       continue;
     }

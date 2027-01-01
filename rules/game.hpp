@@ -3,6 +3,7 @@
 #include <bit>
 #include <bitset>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -114,7 +115,8 @@ public:
 
 private:
   friend class Search;
-  Verdict adjudicate(bool has_legal) const;
+  // The common non-terminal case needs no result or reason strings.
+  std::optional<Verdict> adjudicate(bool has_legal) const;
   std::vector<Position> history;
   std::vector<Move> path;
   void advance(Move);
