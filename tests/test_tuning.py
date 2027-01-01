@@ -67,7 +67,7 @@ class SearchTuning(unittest.TestCase):
                 )
 
     def test_experiment_shape_and_reset(self):
-        for extra in ([-1, 0], [9, 0], [0, -1], [0, 2], [0, 0, 0]):
+        for extra in ([-1, 0], [11, 0], [0, -1], [0, 2], [0, 0, 0]):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 engine(S46 + extra)
         for model in (BASE, S46, S46 + [0, 0]):
@@ -87,7 +87,7 @@ class SearchTuning(unittest.TestCase):
         baseline = engine(S46).run(game, **opts)
         self.assertGreater(baseline["lines"][0][0], 0)
         self.assertEqual(baseline, engine(S46 + [1, 0]).run(game, **opts))
-        for mode in range(2, 9):
+        for mode in range(2, 11):
             e = engine(S46 + [mode, 0])
             report = e.run(game, **opts)
             score, pv, exact = report["lines"][0]
@@ -187,6 +187,72 @@ class SearchTuning(unittest.TestCase):
             self.assertEqual(e.run(g, nodes=2, **opts)["depth"], 0)
         self.assertEqual(e.run(xq.Game(at(fen, 119)), **opts)["lines"][0][0], 0)
 
+    def test_forced_mate_budget_and_clock(self):
+        fen = "5k3/9/5R3/9/9/2B6/4P4/5C3/9/3AKA3 b - - 0 1"
+        opts = dict(depth=1, force="f9e9")
+        old = engine(S46 + [3, 0]).run(xq.Game(fen), **opts)
+        self.assertGreater(old["lines"][0][0], -29000)
+        e = engine(S46 + [9, 0])
+        for clock in (0, 116):
+            e.clear()
+            g = xq.Game(at(fen, clock))
+            report = e.run(g, **opts)
+            pv = ["f9e9", "f2e2", "e9d9", "f7d7"]
+            self.assertEqual(report["lines"], [(-29996, pv, True)])
+            wide = engine(S46 + [10, 0]).run(xq.Game(at(fen, clock)), **opts)
+            self.assertEqual(report, wide)
+            self.assertEqual((report["nodes"], report["qnodes"]), (5, 4))
+            ref = Referee(at(fen, clock))
+            for move in pv:
+                ref.push(move)
+            self.assertEqual(ref.verdict()[:2], ("1-0", "checkmate"))
+            short = e.run(g, nodes=4, **opts)
+            self.assertEqual(short["lines"], [(0, ["f9e9"], False)])
+            self.assertEqual((short["nodes"], short["depth"]), (4, 0))
+        for clock in (117, 118):
+            r = e.run(xq.Game(at(fen, clock)), **opts)
+            self.assertGreater(r["lines"][0][0], -29000)
+
+    def test_long_probe_window(self):
+        from learn.model import O
+
+        v = S46.copy()
+        v[O["pvs"]] = 1
+        old, full, wide = (
+            engine(v + [mode, 0]).run(xq.Game(C), depth=1) for mode in (3, 9, 10)
+        )
+        self.assertLess(old["qnodes"], wide["qnodes"])
+        self.assertLess(wide["qnodes"], full["qnodes"])
+        self.assertEqual(old["lines"][0], wide["lines"][0])
+        self.assertEqual(full["lines"][0], wide["lines"][0])
+
+    def test_forced_mate_requires_one_evasion(self):
+        fen = "9/4k4/2R1N4/9/9/C8/9/1r7/9/3K5 b - - 0 1"
+        g = xq.Game(fen)
+        e = engine(S46 + [9, 0, 0, 0])
+        r = e.run(g, depth=1, force="b2b3")
+        self.assertGreater(r["lines"][0][0], -29000)
+        g.push("b2b3")
+        g.push("c7c8")
+        self.assertEqual(set(g.legal()), {"e8e9", "e8e7"})
+        g.push("e8e9")
+        g.push("a4e4")
+        self.assertEqual(g.verdict()[:2], ("1-0", "checkmate"))
+
+    def test_forced_mate_preserves_repetition(self):
+        g = xq.Game("4k4/3R5/R3N4/9/9/C8/1r7/9/9/3K5 w - - 0 1")
+        cycle = ["d8d7", "e9e8", "d7d8", "e8e9"]
+        for m in cycle + cycle[:1]:
+            g.push(m)
+        e = engine(S46 + [9, 0])
+        opts = dict(depth=1, force="e9e8")
+        fresh = e.run(xq.Game(g.fen()), **opts)
+        self.assertEqual(fresh["lines"], [(-29996, cycle[1:] + ["a4e4"], True)])
+        self.assertGreater(e.run(g, **opts)["lines"][0][0], -29000)
+        for m in cycle[1:]:
+            g.push(m)
+        self.assertEqual(g.verdict()[:2], ("1/2-1/2", "repetition"))
+
     def test_unsuccessful_probe_preserves_capture_search(self):
         original = engine(S46).run(xq.Game(), depth=1)
         for probe in range(1, 9):
@@ -211,13 +277,15 @@ class SearchTuning(unittest.TestCase):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 engine(s70 + suffix)
         with self.assertRaises(ValueError):
-            engine(S46 + [9, 0, 0, 0])
+            engine(S46 + [11, 0, 0, 0])
         for model in (s70, s70 + [0, 0], S46, BASE):
             search = engine(s70 + [2, 1])
             search.run(xq.Game(), depth=4)
             search.configure(model)
             ref = engine(s70 if len(model) > len(s70) else model)
-            self.assertEqual(search.run(xq.Game(), depth=4), ref.run(xq.Game(), depth=4))
+            self.assertEqual(
+                search.run(xq.Game(), depth=4), ref.run(xq.Game(), depth=4)
+            )
 
     def test_capture_reduction_scope(self):
         s70 = S46 + [3, 0]

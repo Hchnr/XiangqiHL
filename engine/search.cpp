@@ -131,6 +131,44 @@ void Search::visit(bool q) {
   stats.qnodes += q;
 }
 
+// At a quiet leaf, try one non-capturing check followed by the only legal
+// evasion and a mating check. Never recurse or reset the capture horizon.
+bool Search::forced_mate(const Game &g, const std::vector<Move> &moves,
+                         std::vector<Move> &pv) {
+  const auto &p = g.position();
+  for (auto m : moves) {
+    if (p.piece[m.to])
+      continue;
+    visit(true);
+    auto check = p.after(m);
+    auto evasions = check.legal(check.turn);
+    if (evasions.size() != 1)
+      continue;
+    visit(true);
+    auto next = check.after(evasions.front());
+    bool any;
+    for (auto finish : next.captures_and_checks(any)) {
+      if (next.piece[finish.to] && !next.attacked_after(finish, other(next.turn)))
+        continue;
+      if (next.after(finish).has_legal())
+        continue;
+      // Only copy the history for a geometric mate. Both intermediate
+      // positions have a legal witness, but either may end the game.
+      Game line = g;
+      line.advance(m);
+      if (line.adjudicate(true).result != "*")
+        break;
+      line.advance(evasions.front());
+      if (line.adjudicate(true).result != "*")
+        break;
+      visit(true);
+      pv = {m, evasions.front(), finish};
+      return true;
+    }
+  }
+  return false;
+}
+
 int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                   std::vector<Move> &pv, bool follow, int extensions,
                   bool probe_after_evasion) {
@@ -150,7 +188,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   bool stop_quiet =
       quiet && (!q || stand >= beta || d <= -(tuned ? o[QDepth] : 4));
   const int probe = model.experiment[MateProbe];
-  // Test the incoming window before stand pat raises alpha. Modes 5–8
+  // Test the incoming window before stand pat raises alpha. Modes 5–10
   // each extend the all-window probe without resetting the capture depth.
   const bool probe_entry =
       probe == AllWindows || probe >= AfterOnlyEvasion ||
@@ -202,15 +240,20 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     }
     return false;
   };
+  int best = -infinity;
   if (probe_leaf) {
     if (quiet_win())
       return win - ply - 1;
+    const bool longer = probe == ForcedMate ||
+                        (probe == WideForcedMate && beta > alpha + 1);
+    if (longer && forced_mate(g, moves, pv))
+      best = win - ply - 3;
     // Preserve the capture order and indices used by the ordinary qsearch.
     std::erase_if(moves, [&](Move m) { return !p.piece[m.to]; });
   }
-  int best = -infinity;
   if (q && !p.in_check) {
-    best = stand;
+    // A capture can still deliver a shorter mate.
+    best = std::max(best, stand);
     // Extend checked nodes even beyond this horizon. Never stand pat in check.
     if (best >= beta || d <= -(tuned ? o[QDepth] : 4) || moves.empty())
       return best;
