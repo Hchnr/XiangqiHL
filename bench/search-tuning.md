@@ -28,7 +28,7 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 
 ## 开局与判定
 
-调用 `b6.mine.prepare` 生成 9,280 个开局族。种子从 137532001 开始，按从第 8 个半回合起的规范化前缀去重，排除 M1 和 HL100–600 全部旧池。新开局池摘要为 `11077462a59c7b0c34950430da848a05e344e29bad73cddaaf2fa318311e1fdf`。用 Python 3.12 和开启 `-DXQ_PYTHON=ON` 构建的扩展即可从种子重建。下面的命令要求输出文件尚不存在。
+调用 `b6.mine.prepare` 生成 9,280 个开局族。种子从 137532001 开始，从第 8 个半回合起按规范化前缀去重，排除 M1 和 HL100–600 全部旧池。新开局池摘要为 `11077462a59c7b0c34950430da848a05e344e29bad73cddaaf2fa318311e1fdf`。用 Python 3.12 和开启 `-DXQ_PYTHON=ON` 构建的扩展即可从种子重建。下面的命令要求输出文件尚不存在。
 
 ```bash
 export PYTHONPATH="$PWD/build-engine"
