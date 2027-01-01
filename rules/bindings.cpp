@@ -72,6 +72,8 @@ PYBIND11_MODULE(xq_native, m) {
     model.set(v);
     return model.score(g.position());
   });
+  m.def("verify_exchange",
+        [](const Game &g) { return verify_exchange(g.position()); });
   m.def("exchange", [](const Game &g, const std::string &s) {
     auto m = Move::parse(s);
     auto ms = g.legal();

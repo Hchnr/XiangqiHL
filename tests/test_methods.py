@@ -15,6 +15,16 @@ class Methods(unittest.TestCase):
         with self.assertRaises(ValueError):
             xq.exchange(xq.Game(), "b2b8")
 
+    def test_exchange_thresholds(self):
+        # After a8a7 the five replies on a7 alternate the estimated gain
+        # between 900 and 800. The last recapture changes the result.
+        chain = "1nb1k4/r3a4/6cC1/P8/9/9/9/9/R8/4K4 b"
+        self.assertEqual(xq.exchange(xq.Game(chain), "a8a7"), -900)
+        for fen in (xq.START, A, B, C, chain):
+            with self.subTest(fen=fen):
+                game = xq.Game(fen)
+                self.assertEqual(xq.verify_exchange(game), len(game.legal()))
+
     def test_individual_and_combined(self):
         for i in range(len(METHODS) + 1):
             v = initial()
