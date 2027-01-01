@@ -7,11 +7,29 @@ if find_spec("numpy") is None:
 
 import numpy as np
 
+from tune.limit import sample
 from tune.material import estimate
 from tune.pooled import features, rank_metrics, subset
 
 
 class PooledTest(unittest.TestCase):
+    def test_last_quiet_ply_repetition(self):
+        # The final cycle of HL300 training game 1401. A check loses by
+        # repetition on 120, whereas the recorded general move draws.
+        fen = "9/2Rka4/5a3/9/6b2/3r5/9/9/9/5K3 b - - 112 187"
+        moves = "d8d9 c8c9 d9d8 c9c8 d8d9 c8c9 d9d8 f0f1".split()
+        record = dict(
+            final="2R6/3ka4/5a3/9/6b2/3r5/9/9/5K3/9 b - - 120 191",
+            result="1/2-1/2",
+            reason="limit",
+        )
+        game, force, truth, events = sample(moves, record, initial=fen)
+        self.assertEqual((game.fen().split()[4], force), ("118", "d9d8"))
+        self.assertEqual(events, {"limit 1/2-1/2": 18, "repetition 0-1": 1})
+        self.assertEqual((truth["c9c8"], truth["f0f1"], min(truth.values())), (29998, 0, 0))
+        with self.assertRaises(AssertionError):
+            sample(moves, dict(record, reason="repetition"), initial=fen)
+
     def test_material_split_by_game(self):
         rows = np.array(
             [[i, (i % 3) - 1, 80, i % 2, i % 3] for i in range(20)] * 2, dtype=float

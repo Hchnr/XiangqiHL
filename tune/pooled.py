@@ -117,19 +117,25 @@ def features(piece, move):
     )
 
 
+def training_shards(root):
+    """Read the sixteen frozen game shards in their original index order."""
+    shards = {}
+    for part in range(2):
+        files = read(root / f"checked-{part}.json")["inputs"]
+        assert set(files) == {f"train-{i:02}.gz" for i in range(part, 16, 2)}
+        shards.update(files)
+    for i, (name, sha) in enumerate(sorted(shards.items())):
+        assert digest(root / name) == sha
+        games = json.loads(gzip.decompress((root / name).read_bytes()))
+        assert len(games) == 256
+        yield i, games
+
+
 def quiet_choices(roots):
     """Each row contains the teacher move first, then all other legal quiets."""
     choices, meta = array("H"), []
     for root, openings in roots:
-        shards = {}
-        for part in range(2):
-            files = read(root / f"checked-{part}.json")["inputs"]
-            assert set(files) == {f"train-{i:02}.gz" for i in range(part, 16, 2)}
-            shards.update(files)
-        for i, (name, sha) in enumerate(sorted(shards.items())):
-            assert digest(root / name) == sha
-            games = json.loads(gzip.decompress((root / name).read_bytes()))
-            assert len(games) == 256
+        for i, games in training_shards(root):
             for ix, record in enumerate(games, i * 256):
                 assert (
                     ix == record["index"]
