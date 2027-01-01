@@ -52,6 +52,29 @@ void relocate(Position &b, Move m) {
   b.id[m.from] = 0;
 }
 
+// A move can uncover a rook, cannon or flying general along a rank/file,
+// or free a horse's leg on a diagonal neighbour of the general. A quiet
+// destination can also supply a cannon screen. Captures keep that square
+// occupied. The general's own square is always marked.
+constexpr auto sensitive = [] {
+  std::array<std::array<bool, 90>, 90> result{};
+  for (int k = 0; k < 90; ++k)
+    for (int i = 0; i < 90; ++i) {
+      int dx = file(i) - file(k), dy = rank(i) - rank(k);
+      result[k][i] = !dx || !dy || (dx * dx == 1 && dy * dy == 1);
+    }
+  return result;
+}();
+
+bool exposes_general(const Position &p, Side mover, bool checked, Move m) {
+  const auto &near = sensitive[p.king[mover]];
+  if (!checked && !near[m.from] && (p.piece[m.to] || !near[m.to]))
+    return false;
+  auto b = p;
+  relocate(b, m);
+  return b.attacked(mover);
+}
+
 template <bool captures = false>
 void generate(const Position &b, int from, std::vector<Move> &out) {
   int x = file(from), y = rank(from);
@@ -277,10 +300,11 @@ std::vector<Move> Position::legal(Side mover) const {
   for (int i = 0; i < 90; ++i)
     if (piece[i] && color(piece[i]) == mover)
       generate(*this, i, moves);
+  // Chase analysis also calls legal() for the other side and on temporary
+  // boards changed by relocate(), which does not maintain in_check.
+  const bool checked = attacked(mover);
   std::erase_if(moves, [&](Move m) {
-    auto b = *this;
-    relocate(b, m);
-    return b.attacked(mover);
+    return exposes_general(*this, mover, checked, m);
   });
   return moves;
 }
@@ -293,12 +317,9 @@ bool Position::has_legal() const {
       continue;
     tmp.clear();
     generate(*this, i, tmp);
-    for (auto m : tmp) {
-      auto b = *this;
-      relocate(b, m);
-      if (!b.attacked(turn))
+    for (auto m : tmp)
+      if (!exposes_general(*this, turn, in_check, m))
         return true;
-    }
   }
   return false;
 }
@@ -309,10 +330,10 @@ std::vector<Move> Position::tactical(bool &has_legal) const {
   for (int i = 0; i < 90; ++i)
     if (piece[i] && color(piece[i]) == turn)
       generate<true>(*this, i, moves);
+  // Escape ordering flips the turn on a legal position. The nonmoving
+  // general is safe, so a stale true flag only forces the full check.
   std::erase_if(moves, [&](Move m) {
-    auto b = *this;
-    relocate(b, m);
-    return b.attacked(turn);
+    return exposes_general(*this, turn, in_check, m);
   });
   has_legal = !moves.empty() || this->has_legal();
   return moves;
