@@ -52,6 +52,12 @@ struct Material {
   Piece list[32];
   int n = 0;
 
+  int balance_index(Side us) const {
+    const auto &own = counts[us], &opp = counts[other(us)];
+    const int officers = 5 * own[0] + own[1] + own[2];
+    return 5 * (3 * officers + std::min(2, own[3])) + opp[4] + opp[5];
+  }
+
   void record(int i, int side, int t, int index) {
     ++counts[side][t];
     major += t == 0 ? 2 : t <= 2;
@@ -391,6 +397,14 @@ std::array<int, features> extract(const Position &p) {
   terms(p, material, true, true, [&](int k, int x) { v[k] += x; });
   return v;
 }
+std::array<int, 2> balance_indices(const Position &p) {
+  Material material;
+  for_each_piece(p, [&](int i, int, int) {
+    char c = p.piece[i];
+    ++material.counts[c >= 'a'][kind(c)];
+  });
+  return {material.balance_index(Red), material.balance_index(Black)};
+}
 int Model::score(const Position &p) const {
   int sum = 0;
   Material material;
@@ -399,6 +413,9 @@ int Model::score(const Position &p) const {
   if (active)
     relations_for(p, material, active,
                   [&](int k, int x) { sum += interaction[k] * x; });
+  if (use_balance)
+    sum += balance[material.balance_index(Red)] -
+           balance[material.balance_index(Black)];
   return std::clamp(p.turn == Red ? sum : -sum, -27000, 27000);
 }
 int Model::order(const Position &p, Move m) const {
@@ -418,7 +435,8 @@ void Model::set(const std::vector<int> &v) {
     return;
   }
   if (v.size() != v4size && v.size() != v5size && v.size() != v6size &&
-      v.size() != v7size && v.size() != v8size && v.size() != v9size)
+      v.size() != v7size && v.size() != v8size && v.size() != v9size &&
+      v.size() != v10size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -476,7 +494,12 @@ void Model::set(const std::vector<int> &v) {
       std::copy_n(v.begin() + v6size, ExperimentSize, experiment.begin());
     if (v.size() >= v8size)
       std::copy_n(v.begin() + v7size, SelectivitySize, selectivity.begin());
-    if (v.size() == v9size) {
+    if (v.size() == v10size) {
+      std::copy_n(v.begin() + v9size, balance_bins, balance.begin());
+      use_balance = std::any_of(balance.begin(), balance.end(),
+                                [](int n) { return n != 0; });
+    }
+    if (v.size() >= v9size) {
       std::copy_n(v.begin() + v8size, context_bins, context.begin());
       auto used = [](int n) { return n != 0; };
       auto split = context.begin() + safety_bins;

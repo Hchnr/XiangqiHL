@@ -49,6 +49,9 @@ PYBIND11_MODULE(xq_native, m) {
   m.def("roundtrip", [](std::string s) { return Move::parse(s).uci(); });
   m.def("features", [](const Game &g) { return extract(g.position()); });
   m.def("relations", [](const Game &g) { return describe(g.position()); });
+  m.attr("BALANCE_BINS") = balance_bins;
+  m.def("balance_indices",
+        [](const Game &g) { return balance_indices(g.position()); });
   m.attr("CONTEXT_BINS") = context_bins;
   m.def("quiet_context", [](const Game &g) {
     const auto &p = g.position();
