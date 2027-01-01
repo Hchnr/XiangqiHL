@@ -25,7 +25,7 @@ QuietTail 仅作用在非根节点，保护首着、将军、应将、吃子和�
 trial=$(mktemp)
 cat models/hl600/selected.txt > "$trial"
 printf '\n5 3 0 0\n' >> "$trial"
-printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model "$trial"
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model "$trial"
 ```
 
 ### 静态搜索边界与历史排序
@@ -57,7 +57,7 @@ v0.0.7 允许在 v0.0.6 的 1,879 个整数后再追加 `MateProbe SearchedPenal
 调用 `b6.mine.prepare` 生成 9,280 个开局族。种子从 137532001 开始，从第 8 个半回合起按规范化前缀去重，排除 M1 和 HL100–600 全部旧池。新开局池摘要为 `11077462a59c7b0c34950430da848a05e344e29bad73cddaaf2fa318311e1fdf`。用 Python 3.12 和开启 `-DXQ_PYTHON=ON` 构建的扩展即可从种子重建。下面的命令要求输出文件尚不存在。
 
 ```bash
-export PYTHONPATH="$PWD/build-engine"
+export PYTHONPATH="$PWD/build/dev"
 python3 -m tune.openings /tmp/search-pools.json --workers 4
 ```
 
@@ -76,9 +76,9 @@ python3 -m tune.openings /tmp/search-pools.json --workers 4
 以下命令在仓库根目录，使用带 pybind11、pyffish 和 NumPy 的 Python 3.12 环境。先用全新目录接收输出。开局生成和对局不依赖原始训练归档。
 
 ```bash
-cmake -S . -B build-dev -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python3)"
-cmake --build build-dev -j2
-export PYTHONPATH="$PWD/build-dev" OPENBLAS_NUM_THREADS=1
+cmake -S . -B build/dev -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$(command -v python3)"
+cmake --build build/dev -j2
+export PYTHONPATH="$PWD/build/dev" OPENBLAS_NUM_THREADS=1
 run=$(mktemp -d)
 python3 -m tune.openings "$run/pools.json" --workers 4
 python3 -m tune.screen "$run" 13 29 41 44 46 48 --workers 4
@@ -141,10 +141,10 @@ done
 
 只在以上四项复赛均完成后，按 4,000 节点得分最高、同分取小编号的规则选一版，最高分未超过 50% 时停止。该选择只使用复赛结果。用冻结的原版 R595 二进制作为对手，以便同时测量搜索速度和选着质量的影响。双方各用独立 UCI 进程、128 MiB 哈希表、每方 10 秒加每着 0.1 秒。首轮试运行 64 对，预选和确认各 256 对，分别报告，不合并计算。单机开发赛不替代正式批次的异机复核。
 
-下例需要原始 `build6/b0`，其 SHA-256 为 `b1d78f4dfd913b655a8360c04fd908388e7482f6c58e56ba184bee6bbeabc84e`。指定 `--through pre` 或 `--through confirm` 可继续后续阶段。指定 `--through ablate` 可在独立确认之后用另外 256 个开局作消融。复赛和等时赛可以重用同一目录续跑。程序检查配置和已发布结果，逐对核对换色、开局、计时与裁决。遇到错误时停止并保留归档。
+下例需要原始 `build/6/b0`，其 SHA-256 为 `b1d78f4dfd913b655a8360c04fd908388e7482f6c58e56ba184bee6bbeabc84e`。指定 `--through pre` 或 `--through confirm` 可继续后续阶段。指定 `--through ablate` 可在独立确认之后用另外 256 个开局作消融。复赛和等时赛可以重用同一目录续跑。程序检查配置和已发布结果，逐对核对换色、开局、计时与裁决。遇到错误时停止并保留归档。
 
 ```bash
-python3 -m tune.timed "$run" "$PWD/build-dev/b0" --parent "$PWD/build6/b0" --workers 6 --through smoke
+python3 -m tune.timed "$run" "$PWD/build/dev/b0" --parent "$PWD/build/6/b0" --workers 6 --through smoke
 ```
 
 | 阶段 | 开局对数 | S46 胜/和/负 | 得分 | 执红 | 执黑 | 单侧 95% 下界 | 双侧 95% 区间 | 故障 |
@@ -166,7 +166,7 @@ python3 -m tune.timed "$run" "$PWD/build-dev/b0" --parent "$PWD/build6/b0" --wor
 使用 `ablate` 池，只比较是否加载本次学习的安静着先验。两方用同一个 S46 可执行文件，保留相同的根着减深、安静着裁剪和静态吃子计数选项。对照为原始 R595 向量加后缀 `5 3 10 1`，仅将 S46 学到的排序权重及对应开关恢复到 R595。自动测试逐项核对差分，确保没有连带改变估值或其他搜索参数。消融结果单列。
 
 ```bash
-python3 -m tune.timed "$run" "$PWD/build-dev/b0" --parent "$PWD/build6/b0" --workers 6 --through ablate
+python3 -m tune.timed "$run" "$PWD/build/dev/b0" --parent "$PWD/build/6/b0" --workers 6 --through ablate
 ```
 
 在 256 个新开局换色后，S46 对 `Control` 取得 194 胜、114 和、204 负，得分 **49.02%**，执红 52.34%，执黑 45.70%，零故障。单侧 95% 下界为 46.19%，双侧 95% 区间为 45.70%–52.44%。S46 搜索 2,169,731,937 节点，对照搜索 2,254,337,933 节点。两方均用同一冻结程序。
@@ -181,7 +181,7 @@ python3 -m tune.timed "$run" "$PWD/build-dev/b0" --parent "$PWD/build6/b0" --wor
 
 ```bash
 cpu=$(python3 -c 'import os; print(max(os.sched_getaffinity(0)))')
-python3 -m tune.calibrate "$run" "$PWD/build-dev/b0" --parent "$PWD/build6/b0" --cpu "$cpu"
+python3 -m tune.calibrate "$run" "$PWD/build/dev/b0" --parent "$PWD/build/6/b0" --cpu "$cpu"
 ```
 
 | 项目选手 | 对皮卡鱼 300 节点档的胜/和/负 | 得分 | 执红 | 执黑 |
@@ -203,7 +203,7 @@ python3 -m tune.calibrate "$run" "$PWD/build-dev/b0" --parent "$PWD/build6/b0" -
 在 S70 的等时确认完成后，可以复用以上 256 对 S46 的外部棋谱。下面的命令需要原校准目录 `$run`、[S70 挑战目录](#新一轮的等时确认) `$next_run` 和后者绑定的等时程序。两个目录须分开。程序先核对 S46 旧档的模型、开局、引擎和完整棋谱，再单独为 S70 生成相同开局和预算的对局。旧档缺失或不一致时停止，避免重打旧对照。新归档保存在 `$next_run/calibration`。
 
 ```bash
-python3 -m tune.calibrate "$run" "$PWD/build-dev/b0" --challenge "$next_run" --cpu "$cpu"
+python3 -m tune.calibrate "$run" "$PWD/build/dev/b0" --challenge "$next_run" --cpu "$cpu"
 ```
 
 新报告中的差值为 S70 减去 S46。三组选手成绩齐备时，`python3 -m tune.results` 还会对照同一批 R595 的外部成绩，复算 S70 与 R595 的配对差值。这里的分差衡量各自对同一外部对手的得分变化，双方直接交手的结果另列。
@@ -289,7 +289,7 @@ python3 -m tune.retest "$next_run" probes --workers 4
 所有已分配的 4,000 节点复测完成后，只取对 S46 得分最高且超过 50% 的候选，同分取编号较小者。没有符合者就结束这一轮。选出的模型和 S46 在新池上进行每方 10 秒加每着 0.1 秒、128 MiB 的换色对局。双方使用同一个程序，各自加载对应的整数模型，避免把两次构建的速度差计入新参数的收益。预选和独立确认各用 256 对，预选未过也报告确认。仍要求预选得分超过 50%、确认的单侧 95% 下界超过 50%、零故障。
 
 ```bash
-python3 -m tune.challenge "$next_run" "$PWD/build-dev/b0" --workers 6 --through confirm
+python3 -m tune.challenge "$next_run" "$PWD/build/dev/b0" --workers 6 --through confirm
 ```
 
 保留复测使用的 Python 扩展。它可以与等时双方使用的程序来自不同构建。每次启动时先回放全部 16 项主筛、锚点和入选项的复测，复核分配与结果。然后在 `challenge/` 中绑定程序、两份模型、开局池、主机与复测记录。省略 `--through confirm` 只运行到预选。续跑会检查已有棋谱，不重新选择模型。
@@ -328,7 +328,7 @@ python3 -m tune.screen "$follow" {84..87} --workers 4 --resume
 python3 -m tune.retest "$follow" followups --workers 4
 ```
 
-只有复测最高分超过 50% 才运行 `python3 -m tune.challenge "$follow" "$PWD/build-dev/b0" --followups --workers 4 --through confirm`。仍只检验一项，同分取较小编号。双方均使用 v0.0.7，程序核对各自模型的文件摘要及向量摘要。
+只有复测最高分超过 50% 才运行 `python3 -m tune.challenge "$follow" "$PWD/build/dev/b0" --followups --workers 4 --through confirm`。仍只检验一项，同分取较小编号。双方均使用 v0.0.7，程序核对各自模型的文件摘要及向量摘要。
 
 加入模式 5–8 后，以相同的 128 个 `speed` 开局和每着 32,000 节点重搜 S46 和 S70，两个模型各自的完整报告都与新增模式前一致。按下节方法计算的 S70 搜索摘要为 `9631ef56facf477bb673e8063469e90cfdcebe3a4ef7c55e1c7693de1496edcf`。
 
@@ -367,8 +367,8 @@ python3 -m tune.retest "$follow" followups --workers 4
 若要核对固定节点结果，对两个构建目录分别运行以下命令，把 `build` 改为各自的目录名。输出路径必须尚不存在。已有的 `hl.throughput` 记录墙钟时间，下例仅对除用时外的搜索报告取摘要。
 
 ```bash
-build=build-dev
-out="$run/speed-$build.json"
+build=build/dev
+out="$run/speed-${build##*/}.json"
 PYTHONPATH="$PWD/$build" python3 -m hl.throughput "$run" models/dev595/s46.txt "$out"
 python3 - "$out" <<'PY'
 import hashlib, json, sys

@@ -4,9 +4,12 @@ set -euo pipefail
 dest=$1
 M=${M:-"$HOME/.cache/xiangqihl/m1"}
 XQ=${XQ:-"$HOME/.cache/xiangqihl/m0"}
+build=${BUILD_DIR:-"$PWD/build/dev"}
 mkdir "$dest"
-tar -cf - CMakeLists.txt requirements-m0.txt engine/*.cpp engine/*.hpp rules/*.{cpp,hpp} tests/*.{py,tsv,sh} arena/*.py bench/*.{sh,py} build/b0 build/xq_native*.so | tar -C "$dest" -xf -
-mkdir "$dest"/{pk,pools}
+tar -cf - CMakeLists.txt requirements-m0.txt engine/*.cpp engine/*.hpp rules/*.{cpp,hpp} tests/*.{py,tsv,sh} arena/*.py bench/*.{sh,py} | tar -C "$dest" -xf -
+# The M1 archive has its own fixed layout, independent of the CMake tree.
+mkdir "$dest"/{build,pk,pools}
+cp "$build/b0" "$build"/xq_native*.so "$dest/build/"
 (cd "$M" && sha256sum -c --quiet openings.sha256)
 cp "$M"/pools/{train,dev}.jsonl "$dest/pools"
 cp "$XQ"/pk/{Pikafish-Linux-x86-64-universal,pikafish.nnue} "$dest/pk"

@@ -13,4 +13,4 @@ def require_build6():
     if digest(Path(xq_native.__file__)) != (
         "dccbfd3558b1b1882bb9cad6c7d55b65882f74101c5a5509de92c12fbd8c4c19"
     ):
-        raise unittest.SkipTest("requires the frozen build6 extension for R301–R600")
+        raise unittest.SkipTest("requires the frozen build/6 extension for R301–R600")

@@ -4,13 +4,21 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export XQ=${XQ:-"$HOME/.cache/xiangqihl/m0"}
 export M=${M:-"$HOME/.cache/xiangqihl/m1"}
-export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD/build"
+export BUILD_DIR=${BUILD_DIR:-"$PWD/build/dev"}
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$BUILD_DIR"
 unset PYTHONOPTIMIZE
 py="$XQ/venv/bin/python"
 case "${1:-verify}" in
 verify)
-  ctest --test-dir build --output-on-failure
-  "$py" -m bench.verify "$M"
+  ctest --test-dir "$BUILD_DIR" --output-on-failure
+  # The frozen verifier checks build/b0 relative to its working directory.
+  tmp=$(mktemp -d)
+  trap 'rm -f "$tmp/build"; rmdir "$tmp"' EXIT
+  ln -s "$(realpath "$BUILD_DIR")" "$tmp/build"
+  export PYTHONPATH="$PWD:$tmp/build"
+  M=$(realpath "$M")
+  py=$(realpath -s "$py")
+  (cd "$tmp" && "$py" -m bench.verify "$M")
   ;;
 prepare)
   mkdir "$M"

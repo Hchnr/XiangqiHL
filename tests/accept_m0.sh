@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 base=${XQ:-"$HOME/.cache/xiangqihl/m0"}
 python=${PYTHON:-"$base/venv/bin/python"}
-build=${BUILD_DIR:-"$PWD/build"}
+build=${BUILD_DIR:-"$PWD/build/dev"}
 pk=${PIKAFISH_DIR:-"$base/pk"}
 out=${1:-"$base/accept-$(date -u +%Y%m%dT%H%M%SZ)-$(hostname)"}
 mkdir -p "$(dirname "$out")"

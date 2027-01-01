@@ -2,14 +2,16 @@
 
 M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端、确定性棋谱回放和验收套件。M1 提供独立运行的 B0 基线和分档评测工具。当前优先提升整盘棋力。棋规、历史约束和与外库的差异见 [rules/README.md](rules/README.md)。
 
+本地构建统一放在 `build/` 下。纯 C++ 引擎用 `build/engine/`，带 Python 扩展的开发和验收用 `build/dev/`。试验另用 `build/<名称>/`。复验历史对局时，`build/6/` 只放原始引擎和扩展，请勿用当前源码覆盖。旧构建可归档到 `build/archive/`。CMake 缓存记录绝对路径，迁移时保留历史二进制，日常构建请在新目录重新配置。
+
 ## 运行 S70（推荐试用）
 
 [S70](models/dev595/s70.txt) 沿用 [S46](models/dev595/s46.txt) 从自弈学到的走法排序、根着减深和静态搜索调整，并在进入静态搜索时检查不吃子的一步将死。运行时只需引擎和一个整数模型文件。编译需要 C++20 编译器和 CMake 3.20 或更高版本。
 
 ```bash
-cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build-engine -j2
-printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/dev595/s70.txt
+cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build/engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/dev595/s70.txt
 ```
 
 每方 10 秒加每着 0.1 秒。每场预选和确认各用 256 个独立开局换色，各 512 局，均无故障。得分按胜 1 分、和 0.5 分、负 0 分计算。
@@ -30,9 +32,9 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 第六批以 R397 为父版，完成第 501–600 轮实验。最终暂留 R595。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
 
 ```bash
-cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build-engine -j2
-printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl600/selected.txt
+cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build/engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl600/selected.txt
 ```
 
 模型和对照位于 `models/hl600/`，对照只移除本批新增的拟合权重并保留新增搜索开关。全部候选都可以用差分还原。详见[复验步骤](bench/hl600.md)与[选型协议](hl/PROTOCOL.md)。
@@ -42,9 +44,9 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 第四批以 R294 为父版，完成第 301–400 轮实验。最终暂留 R397。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
 
 ```bash
-cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build-engine -j2
-printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl400/selected.txt
+cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build/engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl400/selected.txt
 ```
 
 模型和对照位于 `models/hl400/`，对照只移除本批新增的拟合权重并保留新增搜索开关。全部候选都可以用差分还原。详见[复验步骤](bench/hl400.md)与[选型协议](hl/PROTOCOL.md)。第五批 R401–R500 未晋级，记录见[第五批复验与记录](bench/hl500.md)；第六批 R501–R600 晋级 R595，最新正式模型为 R595，记录见[第六批复验与记录](bench/hl600.md)。
@@ -54,9 +56,9 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 第三批以 R196 为父版，完成第 201–300 轮实验。最终暂留 R294。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。确认与消融均在每方 10 秒、每着加 0.1 秒的独立时钟赛完成，外部校准为每着 32,000 节点对皮卡鱼分档。
 
 ```bash
-cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build-engine -j2
-printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl300/selected.txt
+cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build/engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl300/selected.txt
 ```
 
 模型和对照位于 `models/hl300/`，对照只移除本批新增的拟合权重并保留新增搜索开关。全部候选都可以用差分还原。详见[复验步骤](bench/hl300.md)与[选型协议](hl/PROTOCOL.md)。
@@ -66,9 +68,9 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 第二批以 R096 为父版，完成第 101–200 轮实验，40 轮搜索、60 轮学习。最终暂留 R196。引擎依靠本地计算与整数权重独立下棋。默认不带参数仍为 B0。下列命令运行与等时赛相同的配置。
 
 ```bash
-cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build-engine -j2
-printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl200/selected.txt
+cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build/engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl200/selected.txt
 ```
 
 构建默认开启 `-DXQ_TARGETED_EXCHANGE=ON` 并共享增量射线，与等时确认所用版本搜索值一致。传 `-DXQ_TARGETED_EXCHANGE=OFF` 可回到只保留共享射线的构建。模型和对照位于 `models/hl200/`。全部候选都可以用差分还原。详见[复验步骤](bench/hl200.md)与[选型协议](hl/PROTOCOL.md)。
@@ -78,9 +80,9 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 HL100 完成了 100 个不同参数版本的开发对战，最后保留第 96 轮。每个候选从当时的父版出发，尝试一个搜索或学习方向。冻结程序使用整数位置表、子力、将区、活动性、保护、攻击与历史排序。训练只使用 M1 自弈和本引擎的深搜信号。模型很小，运行时无需 Python 或外部引擎。
 
 ```bash
-cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build-engine -j2
-printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/hl100/selected.txt
+cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build/engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0 --model models/hl100/selected.txt
 ```
 
 复验原版二进制请检出 `b572003`。完整实验流程见[复验说明](bench/hl_recipe.md)和[筛选协议](learn/PROTOCOL.md)。`models/hl100/profiles.jsonl` 按谱系保存了全部候选相对父版的实际改动，`no_fit.txt` 用于关闭拟合项的对照。只想使用入选选手时加载 `selected.txt` 即可。
@@ -90,9 +92,9 @@ printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | b
 需要 C++20 编译器和 CMake 3.20 或更高版本。仅引擎模式无需 Python、权重或网络。
 
 ```bash
-cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
-cmake --build build-engine -j2
-printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0
+cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build/engine -j2
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build/engine/b0
 ```
 
 B0 实现同步、有界的 UCI 命令子集。支持 `position startpos moves …`、六字段 FEN、`go nodes`、`go depth`、`go movetime` 和双边剩余时间与增益。引擎单线程，未实现异步 stop 和 ponder。节点预算含静态搜索，另有 64 层默认深度上限。表中只借合法着排序，分数始终按完整历史重算。
@@ -148,10 +150,10 @@ bash tests/accept_m0.sh
 
 ```bash
 py="$HOME/.cache/xiangqihl/m0/venv/bin/python"
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$py"
-cmake --build build -j2
-ctest --test-dir build -V
-PYTHONPATH=build "$py" -m tests.differential --positions 10000 --seed 1733
+cmake -S . -B build/dev -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$py"
+cmake --build build/dev -j2
+ctest --test-dir build/dev -V
+PYTHONPATH=build/dev "$py" -m tests.differential --positions 10000 --seed 1733
 ```
 
 仅用 Python 标准库就能录制和回放。坐标从红方左下角 a0 到右上角 i9，马、象用 N、B，红先用 w。pyffish 的纵坐标为 1 至 10，只有外部测试适配层做转换。回放逐步比对状态摘要、最终 FEN 和裁决，不包含搜索或时钟。
