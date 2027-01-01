@@ -415,7 +415,7 @@ void Model::set(const std::vector<int> &v) {
     auto t = v.begin() + v5size;
     if (t[RootLate] < 0 || t[RootLate] > 64 ||
         (t[RootLate] ? t[RootDepth] < 2 || t[RootDepth] > 8 : t[RootDepth] != 0) ||
-        t[QuietTail] < 0 || t[QuietTail] > 64 || t[QCount] < 0 || t[QCount] > 1)
+        t[QuietTail] < 0 || t[QuietTail] > 64 || t[QCount] < 0 || t[QCount] > 2)
       throw std::invalid_argument("search tuning");
   }
   if (v.size() >= v7size) {
