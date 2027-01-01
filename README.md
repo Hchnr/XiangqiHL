@@ -2,19 +2,24 @@
 
 M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端、确定性棋谱回放和验收套件。M1 提供独立运行的 B0 基线和分档评测工具。当前优先提升整盘棋力。棋规、历史约束和与外库的差异见 [rules/README.md](rules/README.md)。
 
-## 运行 S46（推荐试用）
+## 运行 S70（推荐试用）
 
-[S46](models/dev595/s46.txt) 使用自弈学到的安静着排序，结合根着减深和静态搜索调整。引擎运行时只需这个整数模型文件。编译需要 C++20 编译器和 CMake 3.20 或更高版本。
+[S70](models/dev595/s70.txt) 在 [S46](models/dev595/s46.txt) 的基础上，在静态搜索入口的所有窗口检查不吃子的一步将死。它保留了 S46 从自弈学到的走法排序、根着减深和静态搜索调整。运行时只需引擎和一个整数模型文件。编译需要 C++20 编译器和 CMake 3.20 或更高版本。
 
 ```bash
 cmake -S . -B build-engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
 cmake --build build-engine -j2
-printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/dev595/s46.txt
+printf 'uci\nisready\nucinewgame\nposition startpos\ngo nodes 32000\nquit\n' | build-engine/b0 --model models/dev595/s70.txt
 ```
 
-每方 10 秒加每着 0.1 秒，S46 对原始 R595 的预选得分为 56.05%。另取 256 个新开局换色确认，512 局取得 248 胜、98 和、166 负，得分 **58.01%**，单侧 95% 下界 **54.98%**，零故障。独立的每着 4,000 节点复测得分为 57.32%。
+每方 10 秒加每着 0.1 秒。每场预选和确认各用 256 个独立开局换色，各 512 局，均无故障。得分按胜 1 分、和 0.5 分、负 0 分计算。
 
-这是单机开发赛。等时赛使用冻结的 S46 程序，当前源码还包含后来验证过的加速改动。第六批正式模型仍为 R595。详见[开发记录与复跑方法](bench/search-tuning.md)和[逐开局得分](bench/dev595-pairs.csv)。
+| 对局 | 每着 4,000 节点复测 | 等时预选 | 等时确认胜/和/负 | 确认得分 | 单侧 95% 下界 |
+|---|---:|---:|---|---:|---:|
+| S70 对 S46 | 57.71% | 53.91% | 229/120/163 | **56.45%** | **53.42%** |
+| S46 对原始 R595 | 57.32% | 56.05% | 248/98/166 | 58.01% | 54.98% |
+
+两场均为单机开发赛。S70 与 S46 共享同一程序。此前 S46 对原始 R595 的比赛还包含程序加速的影响。两组得分不能直接换算成 S70 对 R595 的成绩。第六批正式模型仍为 R595，默认不加载模型时运行 B0。详见[开发记录与复跑方法](bench/search-tuning.md)和[逐开局得分](bench/dev595-pairs.csv)。
 
 ## 运行 R595
 
