@@ -19,6 +19,7 @@ from tune.recipes import (
     PARENT,
     S70,
     S156,
+    SCALE,
     WINDOW,
     frontier_variants,
     read,
@@ -27,19 +28,41 @@ from tune.recipes import (
 
 class Frontier(unittest.TestCase):
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v11 is a no-op. Reject such duplicates.
+        # Padding older model formats to v12 is a no-op. Reject such duplicates.
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 - len(v)))
+                key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 + 75 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), WINDOW.stop)
+        self.assertEqual(len(seen), SCALE.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_scale_candidates(self):
+        spec = screen.SERIES["scale"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(SCALE))
+        self.assertEqual(retest.slate("scale"), (SCALE, (0, 4)))
+        self.assertEqual(sum(spec.sizes.values()), 1664)
+        control = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        table = models[157][1][-75:]
+        for slot, (_, v) in models.items():
+            self.assertEqual(screen.primary(slot, base), control)
+            self.assertEqual(screen.parent_sha(slot), S156)
+            self.assertEqual(v[:-75], control)
+        for slot, k in zip(range(158, 161), (0.5, 0.25, 0.75), strict=True):
+            self.assertEqual(models[slot][1][-75:], [round(k * x) for x in table])
+        self.assertEqual(models[161][1][-75:], [min(x, 0) for x in table])
+        for i, x in enumerate(models[162][1][-75:]):
+            a, b = divmod(i // 3, 5)
+            self.assertEqual(x, table[i] if max(a, b) <= 2 else 0)
+        self.assertEqual(models[163][1][-75:], [round(x / 2) for x in models[164][1][-75:]])
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [156, 157], False)
 
     def test_window_candidates(self):
         spec = screen.SERIES["window"]

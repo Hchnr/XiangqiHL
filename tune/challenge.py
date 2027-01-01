@@ -13,12 +13,16 @@ from hl.layout import SIZE
 from learn.model import identity
 from tools.confirm600 import CLOCK, model_bytes, write_once
 from tune import timed
-from tune.recipes import S46, S70, parent_sha, read
+from tune.recipes import S46, S70, S156, parent_sha, read
 from tune.retest import plan
 from tune.screen import SERIES, load_series
 
 STAGES = ("pre", "confirm")
-PARENTS = {S46: ("S46", SIZE + 4), S70: ("S70", SIZE + 6)}
+PARENTS = {
+    S46: ("S46", SIZE + 4),
+    S70: ("S70", SIZE + 6),
+    S156: ("S156", SIZE + 8 + 588 + 225 + 1),
+}
 VERSIONS = {
     SIZE + 4: "XiangqiHL HL v0.0.6",
     SIZE + 6: "XiangqiHL HL v0.0.7",
@@ -120,7 +124,7 @@ if __name__ == "__main__":
             dest="group",
             action="store_const",
             const=name,
-            help=f"compare {label} against S70",
+            help=f"compare {label} against {PARENTS[parent_sha(slots.start)][0]}",
         )
     args = parser.parse_args()
     run(

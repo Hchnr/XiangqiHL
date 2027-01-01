@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from bench.archive import encoded
 from tune import challenge, retest, timed
-from tune.openings import FOLLOWUP_SHA, FRONTIER_SHA, PROBE_SHA
-from tune.recipes import followup_variants, probe_variants
+from tune.openings import FOLLOWUP_SHA, FRONTIER_SHA, PROBE_SHA, SCALE_SHA
+from tune.recipes import followup_variants, probe_variants, scale_variants
 
 
 class Challenge(unittest.TestCase):
@@ -68,21 +68,23 @@ class Challenge(unittest.TestCase):
     @patch.object(retest, "resample", return_value=(0.45, 0.47, 0.55))
     def test_same_binary_and_resume(self, _, load, plan, pool, run):
         base = self.root
-        for slot, version, group, pool_id in (
-            (68, 7, "probes", PROBE_SHA),
-            (74, 6, "probes", PROBE_SHA),
-            (84, 7, "followups", FOLLOWUP_SHA),
-            (88, 8, "frontier", FRONTIER_SHA),
+        for slot, version, group, pool_id, opponent, parent_version in (
+            (68, 7, "probes", PROBE_SHA, "S46", 6),
+            (74, 6, "probes", PROBE_SHA, "S46", 6),
+            (84, 7, "followups", FOLLOWUP_SHA, "S70", 7),
+            (88, 8, "frontier", FRONTIER_SHA, "S70", 7),
+            (157, 12, "scale", SCALE_SHA, "S156", 11),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.
                 self.recipes = {slot: ("v8", probe_variants()[1][70][1] + [0, 0])}
+            elif group == "scale":
+                _, self.recipes = scale_variants()
             else:
                 _, self.recipes = (
                     probe_variants if group == "probes" else followup_variants
                 )()
             load.return_value = (dict(retest=self.ops), None, self.recipes)
-            opponent = "S46" if group == "probes" else "S70"
             with self.subTest(slot=slot):
                 self.root = base / str(slot)
                 self.root.mkdir()
@@ -109,11 +111,7 @@ class Challenge(unittest.TestCase):
                 )
                 self.assertEqual(
                     kwargs["names"][opponent],
-                    (
-                        "XiangqiHL HL v0.0.6"
-                        if group == "probes"
-                        else "XiangqiHL HL v0.0.7"
-                    ),
+                    f"XiangqiHL HL v0.0.{parent_version}",
                 )
                 self.assertEqual(
                     Path(args[2][opponent][-1]),
@@ -126,7 +124,7 @@ class Challenge(unittest.TestCase):
                 manifest = json.loads((args[1] / "manifest.json").read_bytes())
                 self.assertEqual(
                     manifest["parent"],
-                    challenge.S46 if group == "probes" else challenge.S70,
+                    getattr(challenge, opponent),
                 )
                 self.assertEqual(manifest["pools"], pool_id)
                 for path in (binary, self.root / "refinements.json"):
