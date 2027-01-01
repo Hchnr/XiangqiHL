@@ -18,6 +18,7 @@ HORIZON = range(120, 121)
 CONTEXT = range(121, 137)
 BALANCE = range(137, 145)
 WINDOW = range(145, 157)
+SCALE = range(157, 165)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
@@ -34,12 +35,16 @@ def read(path, expected, size=SIZE):
 
 
 def parent_sha(slot):
+    if slot in SCALE:
+        return S156
     if slot in S70_SLOTS:
         return S70
     return PARENT if slot < NEXT else S46
 
 
 def primary(slot, base):
+    if slot in SCALE:
+        return read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
     if slot < NEXT:
         return base
     if slot in S70_SLOTS:
@@ -445,3 +450,35 @@ def window_variants():
                 changes.append("mate_probe=12")
             out.append((" ".join(changes), v))
     return base, dict(zip(WINDOW, out, strict=True))
+
+
+def scale_variants():
+    """S157–164 alter only the strength or scope of material scaling."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(SCALE.start, base)
+    size = len(parent) + 75
+    native = read(
+        "models/dev595/scale.txt",
+        "41bb7f6b7e6d244cbb173b0d292d7ab1fa347a51bd7508e3e5b5e98b30bd1efb",
+        size,
+    )
+    transfer = read(
+        "models/dev595/scale70.txt",
+        "d5f73d245b33a4aa67577b67dc0799052b5964dc19ac674dc316f8652ec5b8a6",
+        size,
+    )
+    if native[:-75] != parent:
+        raise ValueError("unexpected scale parent")
+    table = native[-75:]
+    out = [
+        (f"S156 scale x {k}", parent + [round(k * x) for x in table])
+        for k in (1, 0.5, 0.25, 0.75)
+    ]
+    out.append(("S156 attenuate only", parent + [min(0, x) for x in table]))
+    # Both sides have at most two force units (rook=2, horse/cannon=1).
+    end = [x if i // 15 <= 2 and i // 3 % 5 <= 2 else 0 for i, x in enumerate(table)]
+    out.append(("S156 scale sparse", parent + end))
+    for k in (0.5, 1):
+        v = parent + [round(k * x) for x in transfer[-75:]]
+        out.append((f"S156 scale70 x {k}", v))
+    return base, dict(zip(SCALE, out, strict=True))
