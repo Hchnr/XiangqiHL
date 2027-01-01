@@ -381,11 +381,12 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       candidate.score = s;
       candidate.exact = s > alpha;
       prepend(candidate.pv, m, child);
-      working.push_back(std::move(candidate));
-      // Only the top K need exact scores. Fail-low results are upper bounds.
-      std::stable_sort(
-          working.begin(), working.end(),
-          [](const auto &a, const auto &b) { return a.score > b.score; });
+      // The prefix is already ranked. Insert after ties so a fail-low bound
+      // equal to an earlier exact score never displaces the exact line.
+      auto pos = std::upper_bound(
+          working.begin(), working.end(), s,
+          [](int score, const Line &a) { return score > a.score; });
+      working.insert(pos, std::move(candidate));
       if (opt.prune && int(working.size()) >= opt.multi)
         alpha = working[opt.multi - 1].score;
     } else if (opt.prune) {
@@ -444,6 +445,7 @@ Report Search::run(Game g, Limits l) {
   stats = {};
   previous.clear();
   const auto roots = g.legal();
+  working.reserve(roots.size());
   stop = Clock::now() + std::chrono::milliseconds(l.millis);
   std::vector<Move> pv;
   for (int d = opt.iterative ? 1 : l.depth; d <= l.depth; ++d) {

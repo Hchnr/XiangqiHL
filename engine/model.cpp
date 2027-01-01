@@ -286,6 +286,8 @@ int Model::score(const Position &p) const {
   return std::clamp(p.turn == Red ? sum : -sum, -27000, 27000);
 }
 int Model::order(const Position &p, Move m) const {
+  if (!opt[PositionOrder] && !opt[Policy] && !directional)
+    return 0;
   char c = p.piece[m.from];
   int to = bin(c, m.to), from = bin(c, m.from);
   return std::clamp(
