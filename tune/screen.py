@@ -3,6 +3,7 @@
 import argparse
 import gzip
 import json
+from hashlib import sha256
 from multiprocessing import Pool
 from string import hexdigits
 from pathlib import Path
@@ -15,16 +16,34 @@ from bench.audit_hl import verify_pair
 from learn.duel import NODES, aggregate, pair
 from learn.model import engine, identity
 from learn.run import save
-from tune.openings import SHA
-from tune.recipes import NEXT, PARENT, S46, primary, variants
+from tune.openings import PROBE_SHA, SHA
+from tune.recipes import NEXT, PARENT, PROBES, S46, primary, probe_variants, variants
+
+
+def pool_sha(slot):
+    return PROBE_SHA if slot in PROBES else SHA
+
+
+def load_series(root, probes):
+    expected = PROBE_SHA if probes else SHA
+    raw = (root / "pools.json").read_bytes()
+    if sha256(raw).hexdigest() != expected:
+        raise ValueError("unexpected opening pool")
+    if probes:
+        base, recipes = probe_variants()
+    else:
+        base, original = variants()
+        recipes = dict(enumerate(original))
+    return json.loads(raw), base, recipes
 
 
 def jobs(pools, slot, candidate, base):
-    if slot < 0:
-        raise ValueError("negative slot")
+    if slot < 0 or slot >= PROBES.stop:
+        raise ValueError("unknown candidate")
+    index = slot - PROBES.start if slot in PROBES else slot
     result = []
     for role, width in (("screen", 64), ("anchor", 16)):
-        group = pools[role][slot * width : (slot + 1) * width]
+        group = pools[role][index * width : (index + 1) * width]
         if len(group) != width:
             raise ValueError("incomplete opening block")
         opponent = primary(slot, base) if role == "screen" else base
@@ -69,7 +88,7 @@ def verify_record(data, slot, tasks):
     for k, value in dict(
         parent=identity(tasks[0][2]),
         anchor_model=PARENT,
-        pools=SHA,
+        pools=pool_sha(slot),
         nodes=NODES,
         passed=scores["passed"],
         v=tasks[0][1],
@@ -114,13 +133,10 @@ def replay_pair(entry):
 
 
 def run(root, pool, slots, audit, replay=False, resume=False):
-    if digest(root / "pools.json") != SHA:
-        raise ValueError("unexpected opening pool")
-    pools = json.loads((root / "pools.json").read_bytes())
-    base, recipes = variants()
+    pools, base, recipes = load_series(root, any(i in PROBES for i in slots))
+    if not set(slots) <= recipes.keys():
+        raise ValueError("unknown candidate or mixed opening pools")
     for i in slots:
-        if not 0 <= i < len(recipes):
-            raise ValueError(f"unknown candidate {i}")
         label, v = recipes[i]
         engine(v)  # Reject unsupported formats before launching worker jobs.
         tasks = jobs(pools, i, v, base)
@@ -149,7 +165,7 @@ def run(root, pool, slots, audit, replay=False, resume=False):
                 parent=identity(tasks[0][2]),
                 anchor_model=PARENT,
                 nodes=NODES,
-                pools=SHA,
+                pools=pool_sha(i),
                 native=digest(Path(xq.__file__)),
                 pairs=pairs,
                 **scores,

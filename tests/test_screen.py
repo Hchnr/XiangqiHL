@@ -3,10 +3,10 @@ from pathlib import Path
 import unittest
 
 from learn.model import engine, identity
-from tune.openings import SHA
-from tune.recipes import NEXT, PARENT, S46, variants
-from tune.screen import jobs, replay_pair, summarize, verify_record
-from tune.retest import BLOCKS, COUNT, REFINEMENTS, RESERVED, allocate
+from tune.openings import PROBE_SHA, PROBE_SIZES, SHA
+from tune.recipes import NEXT, PARENT, PROBES, S46, probe_variants, variants
+from tune.screen import jobs, pool_sha, replay_pair, summarize, verify_record
+from tune.retest import BLOCKS, COUNT, PROBE_BLOCKS, REFINEMENTS, RESERVED, allocate
 
 
 def pools():
@@ -17,6 +17,48 @@ def pools():
 
 
 class FixedOpponent(unittest.TestCase):
+    def test_probe_series(self):
+        base, original = variants()
+        opponent = original[46][1]
+        anchor, trials = probe_variants()
+        self.assertEqual(anchor, base)
+        self.assertEqual(list(trials), list(PROBES))
+        self.assertNotEqual(SHA, PROBE_SHA)
+        self.assertEqual(pool_sha(PROBES.start - 1), SHA)
+        p = {
+            role: [dict(family_id=f"{role}{i}") for i in range(n)]
+            for role, n in PROBE_SIZES.items()
+        }
+        seen = set()
+        models = {identity(v) for _, v in original}
+        for i, (_, v) in trials.items():
+            engine(v)
+            self.assertNotIn(identity(v), models)
+            models.add(identity(v))
+            self.assertEqual(pool_sha(i), PROBE_SHA)
+            tasks = jobs(p, i, v, base)
+            self.assertTrue(all(t[2] == opponent for t in tasks[:64]))
+            self.assertTrue(all(t[2] == base for t in tasks[64:]))
+            families = {t[0]["family_id"] for t in tasks}
+            self.assertTrue(seen.isdisjoint(families))
+            seen.update(families)
+        self.assertEqual(len(seen), PROBE_SIZES["screen"] + PROBE_SIZES["anchor"])
+
+    def test_probe_retest_allocation(self):
+        results = {
+            i: dict(passed=True, screen=dict(score=0.6), anchor=dict(score=0.5))
+            for i in PROBES
+        }
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            allocate(results)
+        blocks = allocate(results, probes=True)
+        self.assertEqual(blocks, dict(zip(PROBES, PROBE_BLOCKS)))
+        families = [i for b in blocks.values() for i in range(64 * b, 64 * b + COUNT)]
+        self.assertEqual(families, list(range(PROBE_SIZES["retest"])))
+        del results[PROBES[-1]]
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            allocate(results, probes=True)
+
     def test_models(self):
         base, trials = variants()
         self.assertEqual(identity(base), PARENT)
