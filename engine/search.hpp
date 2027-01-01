@@ -10,6 +10,7 @@ struct Limits {
   bool prune = true, iterative = true, ordering = true, table = true,
        qsearch = true;
   Move only{-1, -1};
+  bool fast_reply = false; // automatic game clock only
 };
 struct Line {
   int score = 0;
