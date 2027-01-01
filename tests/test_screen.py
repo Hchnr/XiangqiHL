@@ -2,7 +2,7 @@ from pathlib import Path
 import unittest
 
 from learn.model import engine, identity
-from tune.recipes import PARENT, variants
+from tune.recipes import NEXT, PARENT, S46, variants
 from tune.screen import jobs, summarize, verify_record
 from tune.retest import BLOCKS, COUNT
 
@@ -53,6 +53,21 @@ class FixedOpponent(unittest.TestCase):
                 [x - b for x, b in zip(half, base)],
                 [round((x - b) / 2) for x, b in zip(full, base)],
             )
+
+    def test_s46_challengers(self):
+        base, trials = variants()
+        p = {
+            role: [{"family_id": f"{role}{i}"} for i in range(len(trials) * width)]
+            for role, width in (("screen", 64), ("anchor", 16))
+        }
+        for i in (NEXT - 1, *range(NEXT, len(trials))):
+            tasks = jobs(p, i, trials[i][1], base)
+            self.assertTrue(all(task[2] == base for task in tasks[64:]))
+            main = base if i < NEXT else trials[46][1]
+            self.assertTrue(all(task[2] == main for task in tasks[:64]))
+            self.assertEqual(identity(main), PARENT if i < NEXT else S46)
+        self.assertEqual(trials[53][1][:-2], trials[46][1][:-2])
+        self.assertEqual(trials[53][1][-2:], [16, 1])
 
     def test_slots(self):
         p = pools()

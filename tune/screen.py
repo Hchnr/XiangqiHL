@@ -1,4 +1,4 @@
-"""Run or replay a fixed opening slot against unmodified R595."""
+"""Run or replay a fixed opening slot with a fixed main opponent and R595 anchor."""
 
 import argparse
 import gzip
@@ -14,7 +14,7 @@ from learn.duel import NODES, aggregate, pair
 from learn.model import engine, identity
 from learn.run import save
 from tune.openings import SHA
-from tune.recipes import PARENT, variants
+from tune.recipes import NEXT, PARENT, S46, primary, variants
 
 
 def jobs(pools, slot, candidate, base):
@@ -25,7 +25,8 @@ def jobs(pools, slot, candidate, base):
         group = pools[role][slot * width : (slot + 1) * width]
         if len(group) != width:
             raise ValueError("incomplete opening block")
-        result.extend((op, candidate, base, role) for op in group)
+        opponent = primary(slot, base) if role == "screen" else base
+        result.extend((op, candidate, opponent, role) for op in group)
     if len({job[0]["family_id"] for job in result}) != len(result):
         raise ValueError("duplicate opening family")
     return result
@@ -50,8 +51,17 @@ def verify_record(data, slot, tasks):
     for k in ("i", "model", "screen", "anchor"):
         if data[k] != expected[k]:
             raise ValueError(f"mismatched {k} for experiment {slot}")
+    if slot >= NEXT and (
+        data.get("parent") != S46 or data.get("anchor_model") != PARENT
+    ):
+        raise ValueError("wrong S46 or R595 binding")
     for k, value in dict(
-        parent=PARENT, pools=SHA, nodes=NODES, passed=scores["passed"], v=tasks[0][1]
+        parent=identity(tasks[0][2]),
+        anchor_model=PARENT,
+        pools=SHA,
+        nodes=NODES,
+        passed=scores["passed"],
+        v=tasks[0][1],
     ).items():
         if k in data and data[k] != value:
             raise ValueError(f"mismatched {k} for experiment {slot}")
@@ -87,7 +97,8 @@ def run(root, pool, slots, audit):
                 i=i,
                 changes=label,
                 model=identity(v),
-                parent=PARENT,
+                parent=identity(tasks[0][2]),
+                anchor_model=PARENT,
                 nodes=NODES,
                 pools=SHA,
                 native=digest(Path(xq.__file__)),
