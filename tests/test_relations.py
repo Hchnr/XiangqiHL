@@ -8,6 +8,29 @@ from learn.model import engine
 
 
 class Relations(unittest.TestCase):
+    def test_material_counts(self):
+        # Evaluate the imbalance terms one piece at a time, independently
+        # of the engine's aggregated red/black cross-products.
+        rng = random.Random(72109)
+        for fen in PERFT:
+            g = xq.Game(fen)
+            for _ in range(100):
+                board = g.fen().split()[0]
+                expected = [0] * 49
+                for side, sign in (("RNCPABK", 1), ("rncpabk", -1)):
+                    for c in board:
+                        if c not in side:
+                            continue
+                        start = 7 * side.index(c)
+                        for j, other in enumerate(side.swapcase()[:6]):
+                            expected[start + j] += sign * board.count(other)
+                        if board.count(c) > 1:
+                            expected[start + 6] += sign
+                self.assertEqual(xq.relations(g)[350:399], expected)
+                if g.verdict()[0] != "*":
+                    break
+                g.push(rng.choice(g.legal()))
+
     def test_identity(self):
         for fen in PERFT:
             g = xq.Game(fen)
