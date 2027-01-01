@@ -240,6 +240,21 @@ PAIRED_EXCLUDED = {
     267534352,
 }
 
+# S181–188 test piece values conditional on both sides' attacking forces.
+PHASE_START = 277532001
+PHASE_SIZES = dict(screen=512, anchor=128, retest=512, pre=256, confirm=256)
+PHASE_SHA = "4b2e5c5be48d638d20bdb3bb2c42fd58f978fe3fa55c6bda108fa2d029bd862f"
+PHASE_EXCLUDED = {
+    277532628,
+    277532823,
+    277533042,
+    277533369,
+    277533420,
+    277533620,
+    277533697,
+    277534302,
+}
+
 POOLS = {
     "context": (CONTEXT_START, CONTEXT_SIZES, CONTEXT_EXCLUDED, CONTEXT_SHA),
     "refinements": (START, SIZES, EXCLUDED, SHA),
@@ -255,6 +270,7 @@ POOLS = {
     "scale": (SCALE_START, SCALE_SIZES, SCALE_EXCLUDED, SCALE_SHA),
     "forks": (FORK_START, FORK_SIZES, FORK_EXCLUDED, FORK_SHA),
     "paired": (PAIRED_START, PAIRED_SIZES, PAIRED_EXCLUDED, PAIRED_SHA),
+    "phase": (PHASE_START, PHASE_SIZES, PHASE_EXCLUDED, PHASE_SHA),
 }
 
 

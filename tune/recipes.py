@@ -21,7 +21,8 @@ WINDOW = range(145, 157)
 SCALE = range(157, 165)
 FORKS = range(165, 173)
 PAIRED = range(173, 181)
-S156_SLOTS = range(SCALE.start, PAIRED.stop)
+PHASE = range(181, 189)
+S156_SLOTS = range(SCALE.start, PHASE.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
@@ -527,3 +528,31 @@ def paired_variants():
             v = [a + round(scale * (b - a)) for a, b in zip(parent, fitted, strict=True)]
             out.append((f"S156 {name} x {scale}", v))
     return base, dict(zip(PAIRED, out, strict=True))
+
+
+def phase_variants():
+    """S181–188 keep S156 search and vary the two material adjustments."""
+    base, scaled = scale_variants()
+    parent = primary(PHASE.start, base)
+    padded = parent + [0] * 75
+    fitted = read(
+        "models/dev595/phase.txt",
+        "393fabd8d860efb9280314531dd4283a8a79813a1696b47a67cba0256bb16a42",
+        len(padded) + 175,
+    )
+    if fitted[:-175] != padded:
+        raise ValueError("unexpected phase parent")
+    table = fitted[-175:]
+    sparse = [
+        x if max(divmod(i // 7, 5)) <= 2 else 0 for i, x in enumerate(table)
+    ]
+    out = []
+    for name, prefix, values, steps in (
+        ("phase", padded, table, (1, 0.5, 0.25, 0.75)),
+        ("sparse", padded, sparse, (1, 0.5)),
+        ("phase+scale50", scaled[158][1], table, (1, 0.5)),
+    ):
+        for step in steps:
+            v = prefix + [round(step * x) for x in values]
+            out.append((f"S156 {name} x {step}", v))
+    return base, dict(zip(PHASE, out, strict=True))

@@ -34,6 +34,8 @@ from tune.openings import (
     HORIZON_SIZES,
     PAIRED_SHA,
     PAIRED_SIZES,
+    PHASE_SHA,
+    PHASE_SIZES,
     PROBE_SHA,
     PROBE_SIZES,
     SCALE_SHA,
@@ -54,6 +56,7 @@ from tune.recipes import (
     NEXT,
     PAIRED,
     PARENT,
+    PHASE,
     PROBES,
     SCALE,
     WINDOW,
@@ -66,6 +69,7 @@ from tune.recipes import (
     horizon_variants,
     paired_variants,
     parent_sha,
+    phase_variants,
     primary,
     probe_variants,
     scale_variants,
@@ -95,6 +99,7 @@ SERIES = {
     "scale": Series(SCALE, SCALE_SHA, SCALE_SIZES, scale_variants),
     "forks": Series(FORKS, FORK_SHA, FORK_SIZES, fork_variants),
     "paired": Series(PAIRED, PAIRED_SHA, PAIRED_SIZES, paired_variants),
+    "phase": Series(PHASE, PHASE_SHA, PHASE_SIZES, phase_variants),
 }
 
 
