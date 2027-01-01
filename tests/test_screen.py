@@ -225,10 +225,17 @@ class FixedOpponent(unittest.TestCase):
             verify_record(data, NEXT, tasks)
 
     def test_published_results(self):
-        _, recipes = variants()
+        _, original = variants()
+        _, probes = probe_variants()
+        recipes = dict(enumerate(original)) | probes
         with Path("bench/dev595.csv").open(newline="") as f:
             rows = list(csv.DictReader(f))
-        self.assertEqual(len(rows), 68)
+        self.assertEqual(len(rows), len(recipes))
+        self.assertEqual(sum(int(row["plies"]) for row in rows), 1953320)
+        self.assertEqual(
+            {row["id"] for row in rows[PROBES.start :] if int(row["passed"])},
+            {"S69", "S70", "S71"},
+        )
         for i, row in enumerate(rows):
             self.assertEqual(row["id"], f"S{i:02}")
             self.assertEqual(row["model_sha256"], identity(recipes[i][1]))
