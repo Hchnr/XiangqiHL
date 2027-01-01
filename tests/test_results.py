@@ -17,6 +17,7 @@ class PublishedResults(unittest.TestCase):
             (("retest", "S58", "S46"), (211, 92, 209), 0.4697265625),
             (("smoke", "S46", "R595"), (58, 28, 42), 0.50390625),
             (("pre", "S46", "R595"), (237, 100, 175), 0.53125),
+            (("confirm", "S46", "R595"), (248, 98, 166), 0.5498046875),
         ):
             r = reports[key]
             self.assertEqual((r["w"], r["d"], r["l"]), wdl)
