@@ -1,0 +1,48 @@
+"""Check the published paired evidence without opening any private game archive."""
+
+import tempfile
+import unittest
+from importlib.util import find_spec
+from pathlib import Path
+
+from tune.results import results
+
+
+@unittest.skipUnless(find_spec("numpy"), "bootstrap requires NumPy")
+class PublishedResults(unittest.TestCase):
+    def test_validation_and_preselection(self):
+        reports = results(Path("bench/dev595-pairs.csv"))
+        for key, wdl, lower in (
+            (("retest", "S46", "R595"), (263, 61, 188), 0.5419921875),
+            (("retest", "S58", "S46"), (211, 92, 209), 0.4697265625),
+            (("smoke", "S46", "R595"), (58, 28, 42), 0.50390625),
+            (("pre", "S46", "R595"), (237, 100, 175), 0.53125),
+        ):
+            r = reports[key]
+            self.assertEqual((r["w"], r["d"], r["l"]), wdl)
+            self.assertEqual(r["lower95"], lower)
+            self.assertEqual((r["red"] + r["black"]) / 2, r["score"])
+        self.assertEqual(reports["retest", "S46", "R595"]["black"], 0.5)
+
+    def test_external_alignment_and_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scores.csv"
+            header = "stage,player,opponent,seed,piece,red,black\n"
+            a = [f"target,S46,Pikafish300,{i},P,1,0.5\n" for i in range(256)]
+            b = [f"target,R595,Pikafish300,{i},P,0,0.5\n" for i in range(256)]
+            path.write_text(header + "".join(a + b))
+            self.assertEqual(
+                results(path)["target", "S46", "R595"],
+                dict(mean=0.5, low=0.5, high=0.5),
+            )
+            for rows, error in (
+                (a + b[::-1], "unpaired"),
+                (a + b[:-1], "incomplete"),
+                (a[1:] + a[1:2] + b, "duplicate"),
+                (a + [b[0].replace("0.5", "0.8")] + b[1:], "invalid game"),
+            ):
+                path.write_text(header + "".join(rows))
+                with self.subTest(error=error), self.assertRaisesRegex(
+                    ValueError, error
+                ):
+                    results(path)
