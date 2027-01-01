@@ -14,6 +14,27 @@ ALL = [5, 2, 10, 1]
 
 
 class SearchTuning(unittest.TestCase):
+    def test_static_cache_collision(self):
+        profile = list(map(int, Path("models/dev595/s46.txt").read_text().split()))
+        search = engine(profile)
+        slots, scores = set(), set()
+        # Two different children share the low 14 bits of the placement key.
+        # Alternate them without clearing the table and force the static leaf.
+        for red, black in (("a0a2", "h7c7"), ("c0a2", "b7b6")) * 2:
+            game = xq.Game()
+            game.push(red)
+            game.push(black)
+            slots.add(game.captures()[-1] % 16384)
+            direct = xq.model_score(game, profile)
+            scores.add(direct)
+            game.pop()
+            report = search.run(
+                game, depth=1, force=black, prune=False, qsearch=False, table=False
+            )
+            self.assertEqual(report["lines"][0][0], -direct)
+        self.assertEqual(len(slots), 1)
+        self.assertEqual(len(scores), 2)
+
     def test_shape_and_bounds(self):
         for suffix in (
             [5],
