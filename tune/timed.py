@@ -5,6 +5,7 @@ import fcntl
 import gzip
 import json
 import os
+from functools import partial
 from multiprocessing import Pool, Queue
 from pathlib import Path
 
@@ -28,11 +29,13 @@ from tools.confirm600 import (
     write_once,
 )
 from tune.openings import SHA, SIZES
-from tune.recipes import PARENT, read, variants
+from tune.recipes import PARENT, S46, read, variants
 from tune.retest import BLOCKS, COUNT, config, summarize, validate
 
 STAGES = ("smoke", "pre", "confirm")
 ROLES = ["Trial", "R595"]
+ALL_STAGES = (*STAGES, "ablate")
+CONTROL_ROLES = ["Trial", "Control"]
 
 
 def connect(stack, role, cpu, mib, commands):
@@ -40,7 +43,11 @@ def connect(stack, role, cpu, mib, commands):
         return start_engine(stack, role, cpu, mib, commands)
     argv = ["taskset", "-c", str(cpu), *commands[role]]
     u = stack.enter_context(UCI(argv, timeout=45))
-    expected = "XiangqiHL HL v0.0.6" if role == "Trial" else "XiangqiHL HL v0.0.5"
+    expected = {
+        "Trial": "XiangqiHL HL v0.0.6",
+        "Control": "XiangqiHL HL v0.0.6",
+        "R595": "XiangqiHL HL v0.0.5",
+    }[role]
     if u.name != expected:
         raise ValueError(f"{role}: got {u.name!r}, expected {expected!r}")
     u.configure(Hash=mib)
@@ -155,7 +162,11 @@ def preflight(dest):
         any(dest.glob("*.gz")) or any(dest.glob("*.json"))
     ):
         raise ValueError("timed archive has no manifest")
-    for stage in STAGES:
+    if not (dest / "control.json").exists() and (
+        any(dest.glob("ablate-*.gz")) or (dest / "ablate.json").exists()
+    ):
+        raise ValueError("ablation archive has no control binding")
+    for stage in ALL_STAGES:
         report = dest / f"{stage}.json"
         if report.exists():
             hashes = json.loads(report.read_bytes())["files"]
@@ -167,13 +178,20 @@ def preflight(dest):
                     raise ValueError(f"published pair lost or changed: {path}")
 
 
+def control_model(v, base):
+    """Remove exactly the learned prior from S46, retaining all search parameters."""
+    if identity(v) != S46 or identity(base) != PARENT:
+        raise ValueError("unexpected ablation inputs")
+    return base + v[-4:]
+
+
 def run(root, trial, parent, workers, stages):
     if digest(root / "pools.json") != SHA or digest(parent) != BUILD_SHA:
         raise ValueError("expected the frozen opening pool and original build6/b0")
     pools = json.loads((root / "pools.json").read_bytes())
     slot, v, reports = select(root, pools)
     base = Path("models/hl600/selected.txt").resolve()
-    read(base, PARENT)
+    parent_model = read(base, PARENT)
     dest = root / "timed"
     dest.mkdir(exist_ok=True)
     with (dest / "writer.lock").open("a") as lock:
@@ -200,6 +218,26 @@ def run(root, trial, parent, workers, stages):
             roles=ROLES,
         )
         write_once(dest / "manifest.json", cfg)
+        if stages == "ablate":
+            control = dest / "control.txt"
+            profile = control_model(v, parent_model)
+            write_once(control, model_bytes(profile))
+            write_once(
+                dest / "control.json",
+                dict(
+                    manifest=digest(dest / "manifest.json"),
+                    model=identity(profile),
+                    binary=digest(trial),
+                    file=digest(control),
+                    roles=CONTROL_ROLES,
+                    stage="ablate",
+                    pairs=SIZES["ablate"],
+                ),
+            )
+            commands["Control"] = [str(trial), "--model", str(control)]
+            binaries.append(control)
+            # The original manifest covers only the parent comparison.
+            frozen = [*frozen, digest(control)]
         cpus = batch.slots()
         if workers < 1 or 2 * workers > len(cpus):
             raise ValueError("each match needs two CPU slots")
@@ -207,7 +245,7 @@ def run(root, trial, parent, workers, stages):
         for i in range(workers):
             queue.put(cpus[2 * i : 2 * i + 2])
         with Pool(workers, initializer=batch.init, initargs=(queue,)) as pool:
-            for stage in STAGES[: STAGES.index(stages) + 1]:
+            for stage in ALL_STAGES[: ALL_STAGES.index(stages) + 1]:
                 ops = pools[stage]
                 if len(ops) != SIZES[stage]:
                     raise ValueError(stage)
@@ -215,7 +253,8 @@ def run(root, trial, parent, workers, stages):
                     (op, f"{stage}-{i:03}", dest, commands) for i, op in enumerate(ops)
                 ]
                 rows = []
-                for record in pool.imap(work, tasks, chunksize=1):
+                roles = CONTROL_ROLES if stage == "ablate" else ROLES
+                for record in pool.imap(partial(work, roles=roles), tasks, chunksize=1):
                     rows.append(record)
                     if len(rows) % 8 == 0:
                         print(stage, len(rows), "pairs checked", flush=True)
@@ -240,7 +279,7 @@ if __name__ == "__main__":
     parser.add_argument("trial", type=Path)
     parser.add_argument("--parent", type=Path, default=Path("build6/b0"))
     parser.add_argument("--workers", type=int, default=4)
-    parser.add_argument("--through", choices=STAGES, default="smoke")
+    parser.add_argument("--through", choices=ALL_STAGES, default="smoke")
     args = parser.parse_args()
     run(
         args.root.resolve(),
