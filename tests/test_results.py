@@ -35,6 +35,16 @@ class PublishedResults(unittest.TestCase):
             reports["target", "S46", "R595"],
             dict(mean=0.01171875, low=-0.044921875, high=0.068359375),
         )
+        s70 = reports["target", "S70", "Pikafish300"]
+        self.assertEqual((s70["w"], s70["d"], s70["l"]), (320, 41, 151))
+        self.assertEqual(
+            reports["target", "S70", "S46"],
+            dict(mean=0.056640625, low=0.009765625, high=0.103515625),
+        )
+        self.assertEqual(
+            reports["target", "S70", "R595"],
+            dict(mean=0.068359375, low=0.0146484375, high=0.123046875),
+        )
 
     def test_external_alignment_and_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
