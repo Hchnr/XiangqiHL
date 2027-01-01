@@ -2,7 +2,7 @@
 
 当前推荐试用 [S70](../models/dev595/s70.txt)，第六批正式模型仍是 `models/hl600/selected.txt`。这里记录第六批之后的开发实验。00–52 号从 R595 出发，53–83 号以 S46 为开发父版，84–144 号以 S70 为对手检验终局探测、预算分配、排序与估值。全部试验都不向 R601 起的正式轮次记局。
 
-共计 37,280 局，包括 23,200 局初筛及锚点、7,680 局定节点复测与直接对照、4,864 局等时赛及消融、1,536 局外部校准。重搜、回放和协议联调不重复计局。八组初筛开局均未进入后续评测。
+共计 37,792 局，包括 23,200 局初筛及锚点、8,192 局定节点复测与直接对照、4,864 局等时赛及消融、1,536 局外部校准。重搜、回放和协议联调不重复计局。八组初筛开局均未进入后续评测。
 
 ## 可选搜索参数
 
@@ -715,4 +715,13 @@ python3 -m tune.openings "$balance/pools.json" --balance --workers 4
 python3 -m tune.screen "$balance" {137..144} --workers 8
 python3 -m tune.screen "$balance" 142 --audit --workers 8
 python3 -m tune.retest "$balance" balance --workers 8
+```
+
+### S142 每着 4,000 节点复测
+
+另取 256 个开局换色，S142 对 S70 取得 222 胜、86 和、204 负，开局后 79,188 手。得分 51.76%，执红 55.27%，执黑 48.24%。按开局整对重采样，单侧 95% 下界为 48.63%，双侧 95% 区间为 48.05%–55.57%。得分点估计超过 50%，进入与 S134 相同的等时验证流程。两场各 256 个新开局换色。
+
+```bash
+python3 -m tune.challenge "$balance" "$PWD/build/dev/b0" --balance --workers 8 --through confirm
+python3 -m tune.results
 ```
