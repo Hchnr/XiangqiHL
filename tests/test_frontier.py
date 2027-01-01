@@ -18,6 +18,7 @@ from tune.recipes import (
     HORIZON,
     PARENT,
     S70,
+    S156,
     WINDOW,
     frontier_variants,
     read,
@@ -59,6 +60,11 @@ class Frontier(unittest.TestCase):
             self.assertEqual(screen.primary(slot, base), control)
         with self.assertRaisesRegex(ValueError, "mixed opening pools"):
             screen.run(None, None, [144, 145], False)
+
+    def test_frozen_window_winner(self):
+        saved = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        self.assertEqual(saved, screen.window_variants()[1][156][1])
+        self.assertEqual((saved[SIZE + 4], saved[-1]), (12, 1))
 
     def test_balance_candidates(self):
         spec = screen.SERIES["balance"]

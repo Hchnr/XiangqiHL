@@ -8,6 +8,7 @@ from learn.model import O, identity
 PARENT = "d32a5bdf726fb3a1c811e92e09b0f65bee5458113d0f0bda7e7bc6a3c6d28fa3"
 S46 = "2f6007f3db03bfdd4bde0cb9a98d429ca29d9c2eb0803ffcd902d5c4f686fa80"
 S70 = "1ec746a121d7c704d21fbaecfe4fe57506a2d24ec4f1199e7a70c4177abf17ae"
+S156 = "6d0839d91c6ebde801214e9baca909954bf80fea314666e66ee0b1594927566c"
 NEXT = 53
 PROBES = range(68, 84)
 FOLLOWUPS = range(84, 88)
