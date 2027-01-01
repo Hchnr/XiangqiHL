@@ -5,20 +5,15 @@ import unittest
 from learn.model import engine, identity
 from tune.openings import PROBE_SHA, PROBE_SIZES, SHA
 from tune.recipes import (
-    FORCING,
-    FRONTIER,
     FOLLOWUPS,
     NEXT,
     PARENT,
     PROBES,
     S46,
-    forcing_variants,
-    frontier_variants,
-    followup_variants,
     probe_variants,
     variants,
 )
-from tune.screen import jobs, pool_sha, replay_pair, summarize, verify_record
+from tune.screen import SERIES, jobs, pool_sha, replay_pair, summarize, verify_record
 from tune.retest import BLOCKS, COUNT, PROBE_BLOCKS, REFINEMENTS, RESERVED, allocate
 
 
@@ -248,19 +243,18 @@ class FixedOpponent(unittest.TestCase):
             verify_record(data, NEXT, tasks)
 
     def test_published_results(self):
-        _, original = variants()
-        _, probes = probe_variants()
-        recipes = (
-            dict(enumerate(original))
-            | probes
-            | followup_variants()[1]
-            | frontier_variants()[1]
-            | forcing_variants()[1]
-        )
+        recipes = {}
+        for spec in SERIES.values():
+            _, group = spec.models()
+            if isinstance(group, list):
+                group = dict(enumerate(group))
+            self.assertEqual(list(group), list(spec.slots))
+            self.assertTrue(recipes.keys().isdisjoint(group))
+            recipes.update(group)
         with Path("bench/dev595.csv").open(newline="") as f:
             rows = list(csv.DictReader(f))
         self.assertEqual(len(rows), len(recipes))
-        self.assertEqual(sum(int(row["plies"]) for row in rows), 2793401)
+        self.assertEqual(sum(int(row["plies"]) for row in rows), 2819971)
         self.assertEqual(
             {row["id"] for row in rows[PROBES.start :] if int(row["passed"])},
             {"S69", "S70", "S71", "S92", "S99"},
@@ -271,7 +265,7 @@ class FixedOpponent(unittest.TestCase):
             self.assertEqual(row["setting"], recipes[i][0])
             opponent = (
                 "S70"
-                if i in FOLLOWUPS or i in FRONTIER or i in FORCING
+                if i >= FOLLOWUPS.start
                 else "S46" if i >= NEXT else "R595"
             )
             self.assertEqual(row["opponent"], opponent)

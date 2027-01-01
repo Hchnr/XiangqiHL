@@ -104,14 +104,19 @@ if __name__ == "__main__":
     parser.add_argument("--through", choices=STAGES, default="pre")
     groups = parser.add_mutually_exclusive_group()
     parser.set_defaults(group="probes")
-    for name in ("followups", "frontier", "forcing"):
-        slots = SERIES[name].slots
+    for name, spec in SERIES.items():
+        if "retest" not in spec.sizes or name == "probes":
+            continue
+        slots = spec.slots
+        label = f"S{slots.start}"
+        if len(slots) > 1:
+            label += f"–{slots.stop - 1} winner"
         groups.add_argument(
             f"--{name}",
             dest="group",
             action="store_const",
             const=name,
-            help=f"compare the S{slots.start}–{slots.stop - 1} winner against S70",
+            help=f"compare {label} against S70",
         )
     args = parser.parse_args()
     run(
