@@ -5,6 +5,11 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
+from importlib.util import find_spec
+
+if find_spec("numpy") is None:
+    raise unittest.SkipTest("requires requirements-learn.txt for tensor tests")
+
 import numpy as np
 
 # unittest discovery and direct execution put tests/ ahead of the repository,

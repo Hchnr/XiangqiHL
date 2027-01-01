@@ -4,6 +4,9 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 try:
+    from tests.frozen import require_build6
+
+    require_build6()
     from b6 import series
     from b6.config import BASE, FIRST, LAST, PARENT
     from hl.layout import METHODS, V4, W
