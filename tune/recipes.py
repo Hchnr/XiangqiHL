@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from hl.layout import METHODS, PRIOR, SIZE, SOURCE, V4
+from hl.layout import METHODS, PRIOR, SIZE, SOURCE, V4, W
 from learn.model import O, identity
 
 PARENT = "d32a5bdf726fb3a1c811e92e09b0f65bee5458113d0f0bda7e7bc6a3c6d28fa3"
@@ -18,6 +18,42 @@ def read(path, expected):
     if len(v) != SIZE or identity(v) != expected:
         raise ValueError(f"unexpected model: {path}")
     return v
+
+
+# Sparse fits on the 6 material or 27 non-PST base features, in model order.
+# Recompute with python -m tune.material. These are changes relative to R595.
+CORRECTIONS = {
+    "material": (126, 18, 18, -10, 1, 0),
+    "terms": (
+        82,
+        11,
+        20,
+        -10,
+        -2,
+        -2,
+        0,
+        5,
+        3,
+        4,
+        6,
+        -24,
+        1,
+        1,
+        -2,
+        -11,
+        22,
+        -4,
+        38,
+        44,
+        -1,
+        -1,
+        5,
+        -38,
+        -5,
+        0,
+        0,
+    ),
+}
 
 
 def variants():
@@ -106,4 +142,11 @@ def variants():
     ):
         label, v = out[ix]
         variant(f"{label} v6 {suffix}", v + suffix)
+    # 49–52. Test the unscaled fit, then shrink integer deltas by half.
+    for scale in (1, 0.5):
+        for label, changes in CORRECTIONS.items():
+            v = base.copy()
+            for i, delta in enumerate(changes, W + 350):
+                v[i] += round(scale * delta)
+            variant(f"{scale} {label}", v)
     return base, out

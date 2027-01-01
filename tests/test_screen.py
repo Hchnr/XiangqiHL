@@ -1,3 +1,4 @@
+from pathlib import Path
 import unittest
 
 from learn.model import engine, identity
@@ -30,6 +31,28 @@ class FixedOpponent(unittest.TestCase):
             identity(trials[29][1]),
             "43d5ff68e82e9b699e3b6fedfca0b00a7af3cb2972d3eb1880e3cdc6eb5eff82",
         )
+
+    def test_frozen_development_model(self):
+        _, trials = variants()
+        saved = list(map(int, Path("models/dev595/s46.txt").read_text().split()))
+        self.assertEqual(saved, trials[46][1])
+        self.assertEqual(saved, trials[13][1] + [5, 3, 10, 1])
+        self.assertEqual(
+            identity(saved),
+            "2f6007f3db03bfdd4bde0cb9a98d429ca29d9c2eb0803ffcd902d5c4f686fa80",
+        )
+
+    def test_material_only(self):
+        base, trials = variants()
+        for i, width in ((49, 6), (50, 27)):
+            full, half = trials[i][1], trials[i + 2][1]
+            for v in (full, half):
+                self.assertEqual(v[:364], base[:364])
+                self.assertEqual(v[364 + width :], base[364 + width :])
+            self.assertEqual(
+                [x - b for x, b in zip(half, base)],
+                [round((x - b) / 2) for x, b in zip(full, base)],
+            )
 
     def test_slots(self):
         p = pools()

@@ -53,15 +53,9 @@ def archives(cache, manifest):
         yield root, train
 
 
-def fit_leaf(base, roots):
-    """One regularized Newton update using red-centric outcomes at the PV leaves."""
-    weights = np.array(base[W:PRIOR] + base[EXTRA:SOURCE], dtype=float)
-    gram = np.zeros((weights.size, weights.size))
-    rhs = np.zeros_like(weights)
-    square = np.zeros_like(weights)
-    held = []
-    count = 0
-    for root, _ in roots:
+def leaf_batches(roots, weights):
+    """Verify each leaf shard once and expose the common R595 sample filter."""
+    for season, (root, _) in enumerate(roots):
         folder = root / "tensors"
         shards = read(folder / "manifest.json")
         assert set(shards) == {f"rows{i:02}.npz" for i in range(16)}
@@ -72,16 +66,28 @@ def fit_leaf(base, roots):
             assert m.shape == (len(x), 11) and np.all(m[:, 0] // 256 == i)
             b = x @ weights
             valid = (abs(b) < 1650) & np.any(x != 0, axis=1)
-            test = valid & (m[:, 0] % 8 == 0)
-            held.append((x[test], b[test], m[test, 4]))
-            train = valid & ~test
-            x, b, y = x[train], b[train], m[train, 4]
-            count += len(x)
-            u = np.tanh(b / 550)
-            curvature = np.maximum(0.18, 1 - u * u)
-            gram += x.T @ (x * curvature[:, None])
-            square += (x * x).sum(0)
-            rhs += x.T @ (550 * (y - u))
+            yield season, m, x, b, valid
+
+
+def fit_leaf(base, roots):
+    """One regularized Newton update using red-centric outcomes at the PV leaves."""
+    weights = np.array(base[W:PRIOR] + base[EXTRA:SOURCE], dtype=float)
+    gram = np.zeros((weights.size, weights.size))
+    rhs = np.zeros_like(weights)
+    square = np.zeros_like(weights)
+    held = []
+    count = 0
+    for _, m, x, b, valid in leaf_batches(roots, weights):
+        test = valid & (m[:, 0] % 8 == 0)
+        held.append((x[test], b[test], m[test, 4]))
+        train = valid & ~test
+        x, b, y = x[train], b[train], m[train, 4]
+        count += len(x)
+        u = np.tanh(b / 550)
+        curvature = np.maximum(0.18, 1 - u * u)
+        gram += x.T @ (x * curvature[:, None])
+        square += (x * x).sum(0)
+        rhs += x.T @ (550 * (y - u))
     reg = np.maximum(1, 64 * square / count) * count / 400
     update = np.linalg.solve(gram + np.diag(reg), rhs)
     i = np.arange(weights.size)
