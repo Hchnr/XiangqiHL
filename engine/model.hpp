@@ -79,6 +79,9 @@ enum ProbeScope {
   SparseStalemate
 };
 constexpr int v7size = v6size + ExperimentSize;
+// Optional v8 suffix. Zero keeps the v7 search.
+enum Selectivity { CaptureReduction, QuietCount, SelectivitySize };
+constexpr int v8size = v7size + SelectivitySize;
 struct Model {
   bool enabled = false;
   std::array<int, Options> opt{};
@@ -90,6 +93,7 @@ struct Model {
   std::array<int, direction_bins> directions{};
   std::array<int, TuningSize> tuning{};
   std::array<int, ExperimentSize> experiment{};
+  std::array<int, SelectivitySize> selectivity{};
   int active = 0;
   bool directional = false;
   void set(const std::vector<int> &);
