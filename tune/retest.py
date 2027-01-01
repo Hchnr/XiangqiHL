@@ -14,26 +14,59 @@ from learn.duel import aggregate, game, score
 from learn.model import identity
 from tools.confirm600 import model_bytes, pieces_of, resample, write_once
 from tune.openings import SHA
-from tune.recipes import PARENT, variants
+from tune.recipes import NEXT, PARENT, S46, variants
 from tune.screen import jobs, validate_games, verify_record
 
 # Exclusive 256-family blocks, counted from the end of screen. Choose each
 # block once before playing it. Never allocate the same families to a pilot.
 BLOCKS = {41: 96, 44: 92, 46: 88, 48: 84}
+REFINEMENTS = range(NEXT, 68)
+RESERVED = (80, 76, 72, 68)
 NODES = 4000
 COUNT = 256
 
 
-def config(root, slot, label, v):
+def allocate(scores):
+    """Only rank complete development slates, never partial results."""
+    if set(scores) != set(REFINEMENTS):
+        raise ValueError("incomplete S46 screening results")
+    qualified = sorted(
+        (i for i, r in scores.items() if r["passed"]),
+        key=lambda i: (-scores[i]["screen"]["score"], -scores[i]["anchor"]["score"], i),
+    )
+    return dict(zip(qualified, RESERVED))
+
+
+def plan(root):
+    if digest(root / "pools.json") != SHA:
+        raise ValueError("unexpected opening pool")
+    pools = json.loads((root / "pools.json").read_bytes())
+    base, recipes = variants()
+    scores, inputs = {}, {}
+    for slot in REFINEMENTS:
+        path = root / f"pilot{slot:02}.gz"
+        pilot = json.loads(gzip.decompress(path.read_bytes()))
+        tasks = jobs(pools, slot, recipes[slot][1], base)
+        scores[slot] = verify_record(pilot, slot, tasks)
+        inputs[slot] = digest(path)
+    blocks = allocate(scores)
+    write_once(
+        root / "refinements.json",
+        dict(pools=SHA, parent=S46, pilots=inputs, blocks=blocks),
+    )
+    return blocks
+
+
+def config(root, slot, label, v, *, block=None):
     return dict(
         slot=slot,
         label=label,
         model=identity(v),
-        parent=PARENT,
+        parent=PARENT if slot < NEXT else S46,
         nodes=NODES,
         pilot=digest(root / f"pilot{slot:02}.gz"),
         pools=SHA,
-        first=BLOCKS[slot] * 64,
+        first=(BLOCKS[slot] if block is None else block) * 64,
         count=COUNT,
         native=digest(Path(xq.__file__)),
     )
@@ -72,7 +105,7 @@ def summarize(ops, games, path):
     )
 
 
-def run(root, slot, pool):
+def run(root, slot, pool, *, block=None):
     if digest(root / "pools.json") != SHA:
         raise ValueError("unexpected opening pool")
     pools = json.loads((root / "pools.json").read_bytes())
@@ -83,7 +116,11 @@ def run(root, slot, pool):
     first = jobs(pools, slot, v, base)
     if not verify_record(pilot, slot, first)["passed"]:
         raise ValueError("candidate did not pass screening")
-    start = BLOCKS[slot] * 64
+    cfg = config(root, slot, label, v, block=block)
+    opponent = first[0][2]
+    if identity(opponent) != cfg["parent"]:
+        raise ValueError("wrong retest opponent")
+    start = cfg["first"]
     ops = pools["screen"][start : start + COUNT]
     if len(ops) != COUNT or len({x["family_id"] for x in ops}) != COUNT:
         raise ValueError("incomplete or repeated retest families")
@@ -97,7 +134,7 @@ def run(root, slot, pool):
             any(folder.glob("*.gz")) or (folder / "report.json").exists()
         ):
             raise ValueError("retest archive has no config")
-        write_once(folder / "config.json", config(root, slot, label, v))
+        write_once(folder / "config.json", cfg)
         write_once(folder / "trial.txt", model_bytes(v))
         path = folder / "pairs.gz"
         if (folder / "report.json").exists():
@@ -110,7 +147,8 @@ def run(root, slot, pool):
                 validate(op, p, replay=True)
         else:
             tasks = [
-                (op, v, base, folder / f"pair-{i:03}.gz") for i, op in enumerate(ops)
+                (op, v, opponent, folder / f"pair-{i:03}.gz")
+                for i, op in enumerate(ops)
             ]
             games = pool.map(play, tasks, chunksize=1)
             write_once(path, gzip.compress(encoded(games), compresslevel=2, mtime=0))
@@ -124,8 +162,14 @@ if __name__ == "__main__":
         raise RuntimeError("assertions required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument("slot", type=int, choices=BLOCKS)
+    parser.add_argument("slot", choices=[*map(str, BLOCKS), "refinements"])
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        run(args.root, args.slot, pool)
+        if args.slot == "refinements":
+            blocks = plan(args.root)
+            print("S46 validation blocks", blocks, flush=True)
+            for slot, block in blocks.items():
+                run(args.root, slot, pool, block=block)
+        else:
+            run(args.root, int(args.slot), pool)

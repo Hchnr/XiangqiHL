@@ -4,7 +4,7 @@ import unittest
 from learn.model import engine, identity
 from tune.recipes import NEXT, PARENT, S46, variants
 from tune.screen import jobs, replay_pair, summarize, verify_record
-from tune.retest import BLOCKS, COUNT
+from tune.retest import BLOCKS, COUNT, REFINEMENTS, RESERVED, allocate
 
 
 def pools():
@@ -130,11 +130,32 @@ class FixedOpponent(unittest.TestCase):
         with self.assertRaises(ValueError):
             jobs(p, 0, [], [])
 
+    def test_rank_complete_slate_only(self):
+        results = {i: dict(passed=False) for i in REFINEMENTS}
+        self.assertEqual(allocate(results), {})
+        for slot, screen, anchor in [
+            (58, 0.59, 0.55),
+            (62, 0.61, 0.5),
+            (61, 0.61, 0.5),
+            (60, 0.61, 0.58),
+            (59, 0.58, 0.52),
+        ]:
+            results[slot] = dict(
+                passed=True, screen=dict(score=screen), anchor=dict(score=anchor)
+            )
+        self.assertEqual(
+            list(allocate(results).items()), [(60, 80), (61, 76), (62, 72), (58, 68)]
+        )
+        del results[53]
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            allocate(results)
+
     def test_retest_blocks_are_reserved(self):
         _, recipes = variants()
         occupied = set(range(len(recipes) * 64))
-        for slot, block in BLOCKS.items():
-            self.assertLess(slot, len(recipes))
+        self.assertLess(max(BLOCKS), len(recipes))
+        self.assertLess(max(REFINEMENTS), len(recipes))
+        for block in (*BLOCKS.values(), *RESERVED):
             interval = range(block * 64, block * 64 + COUNT)
             self.assertLessEqual(interval.stop, 6400)
             self.assertTrue(occupied.isdisjoint(interval))
