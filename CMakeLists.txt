@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
+    message(FATAL_ERROR "Use cmake --preset engine or cmake --preset dev to keep build files out of the source directory.")
+endif()
 project(XiangqiHL VERSION 0.0.9 LANGUAGES CXX)
 add_library(xq_rules STATIC rules/position.cpp rules/game.cpp)
 target_include_directories(xq_rules PUBLIC rules)
@@ -24,7 +27,7 @@ if(XQ_PYTHON)
     add_test(NAME regression COMMAND "${Python_EXECUTABLE}" -m unittest discover -s tests -v)
     set_tests_properties(regression PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-        ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:xq_native>")
+        ENVIRONMENT "PYTHONPATH=$<TARGET_FILE_DIR:xq_native>;PYTHONDONTWRITEBYTECODE=1")
 endif()
 
 option(XQ_TARGETED_EXCHANGE "Find least-cost legal recaptures by scanning from the target" ON)

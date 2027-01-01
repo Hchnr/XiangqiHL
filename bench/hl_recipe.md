@@ -5,6 +5,7 @@
 在仓库根目录构建支持模型的引擎。运行时只需要整数模型和可执行文件。默认不传参数会走原来的 B0 算法。导出历史版本需要先构建 Python 扩展。
 
 ```bash
+export PYTHONDONTWRITEBYTECODE=1
 export XQ="${XQ:-$HOME/.cache/xiangqihl/m0}"
 cmake -S . -B build/4 -DCMAKE_BUILD_TYPE=Release -DPython_EXECUTABLE="$XQ/venv/bin/python"
 cmake --build build/4 -j2
