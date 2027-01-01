@@ -1,5 +1,6 @@
 #include "model.hpp"
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
@@ -30,14 +31,31 @@ constexpr int horse[][2] = {{1, 2},  {2, 1},  {-1, 2},  {2, -1},
                             {1, -2}, {-2, 1}, {-1, -2}, {-2, -1}};
 constexpr bool on(int f, int r) { return f >= 0 && f < 9 && r >= 0 && r < 10; }
 
+constexpr int piece_bin(int t, int y, int file) {
+  return t * 50 + y * 5 + std::min(file, 8 - file);
+}
+
+template <class Visit>
+void for_each_piece(const Position &p, Visit visit) {
+  for (int r = 0; r < 10; ++r)
+    for (unsigned row = p.ranks[r]; row; row &= row - 1) {
+      int f = std::countr_zero(row);
+      visit(9 * r + f, f, r);
+    }
+}
+
 struct Material {
   int counts[2][7]{}, major = 0;
-  int list[32], n = 0;
+  struct Piece {
+    int square, side, type, bin;
+  };
+  Piece list[32];
+  int n = 0;
 
-  void record(int i, int side, int t) {
+  void record(int i, int side, int t, int index) {
     ++counts[side][t];
     major += t == 0 ? 2 : t <= 2;
-    list[n++] = i;
+    list[n++] = {i, side, t, index};
   }
 };
 
@@ -45,14 +63,13 @@ template <class Add>
 void terms(const Position &p, Material &material, bool mobility, bool tactical,
            Add add) {
   const auto &b = p.piece;
-  for (int i = 0; i < 90; ++i) {
+  for_each_piece(p, [&](int i, int f, int r) {
     char c = b[i];
-    if (!c)
-      continue;
     int side = c >= 'a', sign = side ? -1 : 1;
-    int t = kind(c), f = i % 9, r = i / 9, y = side ? 9 - r : r;
-    material.record(i, side, t);
-    add(bin(c, i), sign);
+    int t = kind(c), y = side ? 9 - r : r;
+    int index = piece_bin(t, y, f);
+    material.record(i, side, t, index);
+    add(index, sign);
     add(350 + t, sign);
     int enemy = p.king[1 - side];
     int dist = std::abs(enemy % 9 - f) + std::abs(enemy / 9 - r);
@@ -64,7 +81,7 @@ void terms(const Position &p, Material &material, bool mobility, bool tactical,
         add(361, sign);
     }
     if (!mobility || t > 2)
-      continue;
+      return;
     int freedom = 0;
     auto attack = [&](int dst) {
       if (!b[dst]) {
@@ -98,7 +115,7 @@ void terms(const Position &p, Material &material, bool mobility, bool tactical,
     add(362 + t, sign * (freedom - (t == 0 ? 8 : 4)));
     if (freedom < 2)
       add(365 + t, sign);
-  }
+  });
   for (int s = 0; s < 2; ++s) {
     int sign = s ? -1 : 1;
     const auto &own = material.counts[s], &enemy = material.counts[1 - s];
@@ -133,13 +150,12 @@ void relations_for(const Position &p, const Material &material, int mask,
     }
   }
   for (int k = 0; k < n; ++k) {
-    int i = list[k];
+    auto [i, u, t, index] = list[k];
     char c = b[i];
-    int u = c >= 'a', v = 1 - u, sgn = u ? -1 : 1;
-    int t = kind(c), x = i % 9, y = i / 9, adv = u ? 9 - y : y,
-        step = u ? -1 : 1;
+    int v = 1 - u, sgn = u ? -1 : 1;
+    int x = i % 9, y = i / 9, adv = u ? 9 - y : y, step = u ? -1 : 1;
     if ((mask & 1) && major <= 8)
-      add(bin(c, i), sgn);
+      add(index, sgn);
     const int enemy = p.king[v], dx = std::abs(x - enemy % 9),
               dy = std::abs(y - enemy / 9);
     if (mask & 8) {
@@ -238,7 +254,8 @@ void relations_for(const Position &p, const Material &material, int mask,
   }
   if (mask & 4)
     for (int k = 0; k < n; ++k) {
-      int i = list[k], u = b[i] >= 'a', t = kind(b[i]), sgn = u ? -1 : 1;
+      const auto &piece = list[k];
+      int i = piece.square, u = piece.side, t = piece.type, sgn = u ? -1 : 1;
       int own = ctrl[u][i], opp = ctrl[1 - u][i];
       if (own)
         add(546 + t, sgn);
@@ -258,9 +275,10 @@ void relations_for(const Position &p, const Material &material, int mask,
 std::array<int, relations> describe(const Position &p) {
   std::array<int, relations> x{};
   Material material;
-  for (int i = 0; i < 90; ++i)
-    if (char c = p.piece[i])
-      material.record(i, c >= 'a', kind(c));
+  for_each_piece(p, [&](int i, int f, int r) {
+    int side = p.piece[i] >= 'a', t = kind(p.piece[i]);
+    material.record(i, side, t, piece_bin(t, side ? 9 - r : r, f));
+  });
   relations_for(p, material, 15, [&](int i, int a) { x[i] += a; });
   return x;
 }
@@ -275,8 +293,7 @@ int direction(char c, Move m) {
   return kind(c) * 16 + category;
 }
 int bin(char c, int i) {
-  return kind(c) * 50 + (c >= 'a' ? 9 - i / 9 : i / 9) * 5 +
-         std::min(i % 9, 8 - i % 9);
+  return piece_bin(kind(c), c >= 'a' ? 9 - i / 9 : i / 9, i % 9);
 }
 std::array<int, features> extract(const Position &p) {
   std::array<int, features> v{};

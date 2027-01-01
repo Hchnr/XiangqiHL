@@ -1,5 +1,6 @@
 import unittest
 import random
+from arena.referee import State
 from tests.vectors import PERFT
 import xq_native as xq
 from hl.layout import EXTRA, SIZE, initial, V4
@@ -8,6 +9,35 @@ from learn.model import engine
 
 
 class Relations(unittest.TestCase):
+    def test_piece_square_indices(self):
+        # Derive bins directly from FEN, independently of C++ rank masks.
+        rng = random.Random(38591)
+        phases = set()
+        for fen in PERFT:
+            g = xq.Game(fen)
+            for _ in range(64):
+                expected = [0] * 350
+                major = 0
+                for square, piece in enumerate(State.parse(g.fen()).board):
+                    if not piece:
+                        continue
+                    kind = "RNCPABK".index(piece.upper())
+                    rank, file = divmod(square, 9)
+                    if piece.islower():
+                        rank = 9 - rank
+                    idx = 50 * kind + 5 * rank + min(file, 8 - file)
+                    expected[idx] += 1 if piece.isupper() else -1
+                    major += 2 if kind == 0 else int(kind <= 2)
+                phases.add(major <= 8)
+                self.assertEqual(xq.features(g)[:350], expected)
+                self.assertEqual(
+                    xq.relations(g)[:350], expected if major <= 8 else [0] * 350
+                )
+                if g.verdict()[0] != "*":
+                    break
+                g.push(rng.choice(g.legal()))
+        self.assertEqual(phases, {False, True})
+
     def test_material_counts(self):
         # Evaluate the imbalance terms one piece at a time, independently
         # of the engine's aggregated red/black cross-products.
