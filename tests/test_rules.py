@@ -71,6 +71,19 @@ class Rules(unittest.TestCase):
                 for m in g.legal():
                     self.assertEqual(from_ff(to_ff(m)), m)
 
+    def test_new_and_discovered_checks(self):
+        # A horse lands on a checking square, a rook vacates a horse leg,
+        # a horse creates a cannon screen, and a horse uncovers a rook.
+        for board, move in (
+            ("4k4/9/9/1N7/9/9/9/9/9/3K5", "b6c8"),
+            ("4k4/2NR5/9/9/9/9/9/9/9/3K5", "d8d6"),
+            ("4k4/9/9/9/2N6/4C4/9/9/9/3K5", "c5e6"),
+            ("4k4/9/9/4N4/9/4R4/9/9/9/3K5", "e6d4"),
+        ):
+            with self.subTest(move=move):
+                self.assertTrue(self.line(board + " w - - 0 1", move).state()[3])
+        self.assertFalse(self.line(B, "a4a5").state()[3])
+
     def test_cannon_mate(self):
         g = self.line(A, "a4e4")
         self.assertTrue(g.state()[3])

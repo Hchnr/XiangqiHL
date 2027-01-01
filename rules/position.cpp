@@ -67,6 +67,23 @@ constexpr auto sensitive = [] {
   return result;
 }();
 
+// The nonmoving general starts safe. A check can come from a discovered
+// attack (origin on a ray or a horse leg), a new cannon screen, or a
+// piece landing on a checking square. Only a horse can check off the rays.
+constexpr auto checking_dest = [] {
+  std::array<std::array<bool, 90>, 90> result{};
+  for (int k = 0; k < 90; ++k)
+    for (int i = 0; i < 90; ++i) {
+      int dx = file(i) - file(k), dy = rank(i) - rank(k);
+      result[k][i] = !dx || !dy || dx * dx + dy * dy == 5;
+    }
+  return result;
+}();
+
+bool can_check(int k, Move m) {
+  return sensitive[k][m.from] || checking_dest[k][m.to];
+}
+
 bool exposes_general(const Position &p, Side mover, bool checked, Move m) {
   const auto &near = sensitive[p.king[mover]];
   if (!checked && !near[m.from] && (p.piece[m.to] || !near[m.to]))
@@ -314,6 +331,8 @@ bool Position::attacked(Side victim) const {
 bool Position::attacked_after(Move m, Side victim) const {
   if (victim == turn)
     return exposes_general(*this, victim, in_check, m);
+  if (!can_check(king[victim], m))
+    return false;
   auto b = *this;
   relocate(b, m);
   return b.attacked(victim);
@@ -371,7 +390,7 @@ Position Position::after(Move m) const {
   relocate(b, m);
   b.turn = other(turn);
   b.fullmove += (turn == Black);
-  b.in_check = b.attacked(b.turn);
+  b.in_check = can_check(b.king[b.turn], m) && b.attacked(b.turn);
   if (piece[m.to]) {
     b.clock = 0;
     b.checks = {};
