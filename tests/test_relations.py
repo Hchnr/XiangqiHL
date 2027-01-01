@@ -39,6 +39,41 @@ class Relations(unittest.TestCase):
                 g.push(rng.choice(g.legal()))
         self.assertEqual(phases, {False, True})
 
+    def test_control_counts(self):
+        # Geometric reach includes pinned pieces and friendly destinations.
+        from arena.referee import reachable
+
+        rng = random.Random(21975)
+        costs = dict(zip("RNCPABK", [9, 4, 5, 1, 2, 2, 20]))
+        for fen in PERFT:
+            g = xq.Game(fen)
+            for _ in range(32):
+                expected = [0] * 42
+                board = State.parse(g.fen()).board
+                pieces = [(i, p) for i, p in enumerate(board) if p]
+                for dst, piece in pieces:
+                    attackers = [p for src, p in pieces if reachable(board, src, dst)]
+                    side = piece.isupper()
+                    enemy = [p.upper() for p in attackers if p.isupper() != side]
+                    own, opp = len(attackers) - len(enemy), len(enemy)
+                    target = piece.upper()
+                    flags = (
+                        own > 0,
+                        not own and opp > 0,
+                        opp > own,
+                        any(costs[p] < costs[target] for p in enemy),
+                        own >= 2,
+                        opp >= 2,
+                    )
+                    for row, flag in enumerate(flags):
+                        if flag:
+                            i = row * 7 + "RNCPABK".index(target)
+                            expected[i] += 1 if side else -1
+                self.assertEqual(xq.relations(g)[546:588], expected)
+                if g.verdict()[0] != "*":
+                    break
+                g.push(rng.choice(g.legal()))
+
     def test_material_counts(self):
         # Evaluate the imbalance terms one piece at a time, independently
         # of the engine's aggregated red/black cross-products.
