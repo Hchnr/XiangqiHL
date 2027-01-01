@@ -14,6 +14,7 @@ from tune.recipes import (
     BALANCE,
     CONTEXT,
     FORCING,
+    FORKS,
     FRONTIER,
     HORIZON,
     PARENT,
@@ -37,10 +38,32 @@ class Frontier(unittest.TestCase):
                 key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 + 75 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), SCALE.stop)
+        self.assertEqual(len(seen), FORKS.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_fork_candidates(self):
+        spec = screen.SERIES["forks"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(FORKS))
+        self.assertEqual(retest.slate("forks"), (FORKS, (0, 4)))
+        self.assertEqual(sum(spec.sizes.values()), 1664)
+        control = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        scaled = screen.scale_variants()[1][157][1]
+        for slot, (_, v) in models.items():
+            self.assertEqual(screen.primary(slot, base), control)
+            self.assertEqual(screen.parent_sha(slot), S156)
+            expected = (scaled if slot >= 171 else control).copy()
+            if slot in (167, 168):
+                expected[0] = 5
+            if slot in (169, 170):
+                expected[SIZE + 2] = 8
+            expected[SIZE + 3] = 1 if slot % 2 else 2
+            expected[SIZE + 4] = 13
+            self.assertEqual(v, expected)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [164, 165], False)
 
     def test_scale_candidates(self):
         spec = screen.SERIES["scale"]

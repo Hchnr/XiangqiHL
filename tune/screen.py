@@ -26,6 +26,8 @@ from tune.openings import (
     FOLLOWUP_SIZES,
     FORCING_SHA,
     FORCING_SIZES,
+    FORK_SHA,
+    FORK_SIZES,
     FRONTIER_SHA,
     FRONTIER_SIZES,
     HORIZON_SHA,
@@ -44,6 +46,7 @@ from tune.recipes import (
     CONTEXT,
     FOLLOWUPS,
     FORCING,
+    FORKS,
     FRONTIER,
     HORIZON,
     NEXT,
@@ -55,6 +58,7 @@ from tune.recipes import (
     context_variants,
     followup_variants,
     forcing_variants,
+    fork_variants,
     frontier_variants,
     horizon_variants,
     parent_sha,
@@ -85,6 +89,7 @@ SERIES = {
     "balance": Series(BALANCE, BALANCE_SHA, BALANCE_SIZES, balance_variants),
     "window": Series(WINDOW, WINDOW_SHA, WINDOW_SIZES, window_variants),
     "scale": Series(SCALE, SCALE_SHA, SCALE_SIZES, scale_variants),
+    "forks": Series(FORKS, FORK_SHA, FORK_SIZES, fork_variants),
 }
 
 
