@@ -43,7 +43,7 @@ NAMES = {
 }
 
 
-def connect(stack, role, cpu, mib, commands, *, names=NAMES):
+def connect(stack, role, cpu, mib, commands, *, names=NAMES, options=None):
     if role == "pika":
         return start_engine(stack, role, cpu, mib, commands)
     argv = ["taskset", "-c", str(cpu), *commands[role]]
@@ -51,7 +51,7 @@ def connect(stack, role, cpu, mib, commands, *, names=NAMES):
     expected = names[role]
     if u.name != expected:
         raise ValueError(f"{role}: got {u.name!r}, expected {expected!r}")
-    u.configure(Hash=mib)
+    u.configure(Hash=mib, **(options or {}).get(role, {}))
     u.new_game()
     return u
 
@@ -127,12 +127,12 @@ def verify(op, key, games, *, roles=ROLES, mode="timed"):
     return dict(family=op["family_id"], games=games)
 
 
-def work(task, *, roles=ROLES, mode="timed", names=NAMES):
+def work(task, *, roles=ROLES, mode="timed", names=NAMES, options=None):
     op, key, directory, commands = task
     path = directory / f"{key}.gz"
     if not path.exists():
         colors = "wb" if op["seed"] % 2 else "bw"
-        connector = partial(connect, names=names)
+        connector = partial(connect, names=names, options=options)
         games = [
             play(op, key, color, mode, batch.cores, roles, commands, connect=connector)
             for color in colors
@@ -141,6 +141,14 @@ def work(task, *, roles=ROLES, mode="timed", names=NAMES):
         save(path, gzip.compress(encoded(games), compresslevel=2, mtime=0))
     games = json.loads(gzip.decompress(path.read_bytes()))
     pair = verify(op, key, games, roles=roles, mode=mode)
+    if options:
+        for game in games:
+            for role, log in zip(game["engine_ids"], game["uci"], strict=True):
+                for name, value in options[role].items():
+                    prefix = f"> setoption name {name} value "
+                    text = str(value).lower() if isinstance(value, bool) else str(value)
+                    if [s for s in log if s.startswith(prefix)] != [prefix + text]:
+                        raise ValueError(f"unexpected UCI setting {key} {role} {name}")
     return pair, digest(path)
 
 
@@ -274,6 +282,7 @@ def run_stages(
     roles=ROLES,
     names=NAMES,
     sizes=SIZES,
+    options=None,
 ):
     cpus = batch.slots()
     if workers < 1 or 2 * workers > len(cpus):
@@ -291,7 +300,7 @@ def run_stages(
             ]
             rows = []
             players = CONTROL_ROLES if stage == "ablate" else roles
-            worker = partial(work, roles=players, names=names)
+            worker = partial(work, roles=players, names=names, options=options)
             for record in pool.imap(worker, tasks, chunksize=1):
                 rows.append(record)
                 if len(rows) % 8 == 0:
