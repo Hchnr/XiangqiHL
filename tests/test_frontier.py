@@ -30,13 +30,13 @@ from tune.recipes import (
 
 class Frontier(unittest.TestCase):
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v12 is a no-op. Reject such duplicates.
+        # Padding older model formats to v13 is a no-op. Reject such duplicates.
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 + 75 - len(v)))
+                key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 + 75 + 175 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
         self.assertEqual(len(seen), PAIRED.stop)

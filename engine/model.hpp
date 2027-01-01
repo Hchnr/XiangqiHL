@@ -98,6 +98,8 @@ constexpr int balance_bins = 3 * 5 * 3 * 5, v10size = v9size + balance_bins;
 constexpr int v11size = v10size + 1;
 // v12: signed adjustment to a multiplier of 256, by attacking material.
 constexpr int scale_bins = 5 * 5 * 3, v12size = v11size + scale_bins;
+// v13: one adjustment per piece type for each pair of attacking forces.
+constexpr int phase_bins = 5 * 5 * 7, v13size = v12size + phase_bins;
 std::array<int, 2> balance_indices(const Position &);
 struct QuietMap {
   std::array<uint8_t, 90> friends, enemy;
@@ -123,6 +125,8 @@ struct Model {
   bool use_balance = false, root_pvs = false;
   std::array<int, scale_bins> scale{};
   bool use_scale = false;
+  std::array<int, phase_bins> phase{};
+  bool use_phase = false;
   bool safety_order = false, contact_order = false;
   int active = 0;
   bool directional = false;
