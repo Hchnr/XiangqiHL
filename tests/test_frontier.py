@@ -10,24 +10,64 @@ from hl.layout import SIZE
 from learn.model import engine, identity
 from tune import retest, screen
 from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
-from tune.recipes import FORCING, FRONTIER, HORIZON, PARENT, S70, frontier_variants, read
+from tune.recipes import (
+    CONTEXT,
+    FORCING,
+    FRONTIER,
+    HORIZON,
+    PARENT,
+    S70,
+    frontier_variants,
+    read,
+)
 
 
 class Frontier(unittest.TestCase):
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v8 is a no-op. Reject such duplicates.
+        # Padding older model formats to v9 is a no-op. Reject such duplicates.
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                key = identity(v + [0] * (SIZE + 8 - len(v)))
+                key = identity(v + [0] * (SIZE + 8 + 588 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), HORIZON.stop)
+        self.assertEqual(len(seen), CONTEXT.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_context_candidates(self):
+        spec = screen.SERIES["context"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(CONTEXT))
+        self.assertEqual(retest.slate("context"), (CONTEXT, (0, 4, 8, 12)))
+        self.assertEqual(sum(spec.sizes.values()), 2816)
+        control = read("models/dev595/s70.txt", S70, SIZE + 6)
+        soft = models[122][1]
+        self.assertEqual(models[125][1], soft[:-392] + [0] * 392)
+        self.assertEqual(models[126][1], soft[: SIZE + 8] + [0] * 196 + soft[-392:])
+        self.assertEqual(models[130][1], control + soft[SIZE + 6:])
+        for i, source in ((135, control), (136, soft)):
+            expected = source.copy()
+            expected[SIZE + 3] = 2
+            self.assertEqual(models[i][1], expected)
+        for i in (132, 133, 134):
+            self.assertEqual(models[i][1][SIZE:], control[SIZE:])
+        pools = {
+            k: [dict(family_id=f"{k}-{i}") for i in range(spec.sizes[k])]
+            for k in ("screen", "anchor")
+        }
+        used = set()
+        for slot, (_, v) in models.items():
+            tasks = screen.jobs(pools, slot, v, base)
+            self.assertTrue(all(t[2] == control for t in tasks[:64]))
+            self.assertTrue(all(t[2] == base for t in tasks[64:]))
+            used.update(t[0]["family_id"] for t in tasks)
+        self.assertEqual(len(used), 1280)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [120, 121], False)
 
     def test_limit_horizon(self):
         spec = screen.SERIES["horizon"]

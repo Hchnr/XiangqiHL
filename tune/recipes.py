@@ -14,7 +14,8 @@ FOLLOWUPS = range(84, 88)
 FRONTIER = range(88, 112)
 FORCING = range(112, 120)
 HORIZON = range(120, 121)
-S70_SLOTS = range(FOLLOWUPS.start, HORIZON.stop)
+CONTEXT = range(121, 137)
+S70_SLOTS = range(FOLLOWUPS.start, CONTEXT.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -336,3 +337,55 @@ def horizon_variants():
     v = primary(HORIZON.start, base)
     v[SIZE + 4] = 11
     return base, {HORIZON.start: ("S70 mate=11", v)}
+
+
+QUIET_FITS = {
+    "hard": "65259371e27c3f3706ebd4cb38debd422422c87b3dacd4315af2a1b0bd34a310",
+    "soft": "5d8b049c3565edf27bda5f086a12f5aefa5662d19539b4af91abec67060c0a64",
+}
+ALIGNED = {
+    "aligned": "ab1ee3484172b1303fc3644cb60a69750f585c10406454bbd107ff78949b7d41",
+    "aligned_play": "ff8e59befe4f39d171f4e070606c85104ee92d28f82d21b664e49f5b54caf447",
+    "aligned_end": "7a74b5078634ce0c2c2a7e9b4fe998ed1598ed224e25b73290f4ddf07e6ca9ef",
+}
+
+
+def context_variants():
+    """S121–136 compare quiet priors, alignment and third-ply captures."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(CONTEXT.start, base)
+    out = []
+    for name, sha in QUIET_FITS.items():
+        v = read(f"models/dev595/{name}.txt", sha, SIZE + 8 + 588)
+        out.append((f"S70 quiet {name}", v))
+    soft = out[1][1]
+    for scale in (2, 0.5):
+        v = soft.copy()
+        for i in (*range(PRIOR, V4), *range(SOURCE, SIZE), *range(SIZE + 8, len(v))):
+            v[i] = round(scale * v[i])
+        out.append((f"S70 quiet soft x {scale}", v))
+
+    # Separate the two extra computations and their overlap with SEE.
+    safety = soft[:-392] + [0] * 392
+    contacts = soft[: SIZE + 8] + [0] * 196 + soft[-392:]
+    out.extend([("S70 soft safety", safety), ("S70 soft contacts", contacts)])
+    for name, source in (("safety", safety), ("full", soft)):
+        v = source.copy()
+        v[V4 + METHODS.index("escape")] = 0
+        out.append((f"S70 soft {name} no escape", v))
+    v = out[-1][1].copy()
+    v[V4 + METHODS.index("quietsee")] = 0
+    out.append(("S70 soft full no escape or quietsee", v))
+    out.append(("S70 original tables + soft context", parent + soft[SIZE + 6:]))
+    v = soft.copy()
+    v[SIZE + 2] = 6
+    out.append(("S70 soft tail=6", v))
+
+    for name, sha in ALIGNED.items():
+        v = read(f"models/dev595/{name}.txt", sha, SIZE + 6)
+        out.append((f"S70 {name}", v))
+    for name, source in (("S70", parent), ("S70 soft", soft)):
+        v = source.copy()
+        v[SIZE + 3] = 2
+        out.append((f"{name} qcount=2", v))
+    return base, dict(zip(CONTEXT, out, strict=True))
