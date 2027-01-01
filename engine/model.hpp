@@ -79,7 +79,8 @@ enum ProbeScope {
   SparseStalemate,
   ForcedMate,
   WideForcedMate,
-  LimitHorizon
+  LimitHorizon,
+  ForkChecks
 };
 constexpr int v7size = v6size + ExperimentSize;
 // Optional v8 suffix. Zero keeps the v7 search.
@@ -101,6 +102,7 @@ struct QuietMap {
   std::array<int, 2> safety(const Position &, Move) const;
 };
 std::array<int, 2> contacts(const Position &, Move);
+bool attacks_major(const Position &, Move);
 struct Model {
   bool enabled = false;
   std::array<int, Options> opt{};

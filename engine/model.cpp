@@ -342,7 +342,7 @@ std::array<int, 2> QuietMap::safety(const Position &p, Move m) const {
           98 + 14 * t + 2 * enemy[m.to] + (friends[m.to] > (t != 2))};
 }
 
-std::array<int, 2> contacts(const Position &p, Move m) {
+static std::array<int, 3> contact_ranks(const Position &p, Move m) {
   int t = kind(p.piece[m.from]);
   int first = 0, second = 0, support = 0;
   // The source is now empty. For a horse or elephant it cannot be a
@@ -378,6 +378,19 @@ std::array<int, 2> contacts(const Position &p, Move m) {
     line(y, p.files[x] & ~(1u << (m.from / 9)), x, 9);
   } else
     control<false>(p, m.to, t, hit, m.from);
+  return {first, second, support};
+}
+
+bool attacks_major(const Position &p, Move m) {
+  // The moving piece might give check directly, or uncover a different
+  // checker. Ignore the general and look for a rook, cannon or horse.
+  auto [first, second, support] = contact_ranks(p, m);
+  return (first == tier[6] ? second : first) >= tier[1];
+}
+
+std::array<int, 2> contacts(const Position &p, Move m) {
+  int t = kind(p.piece[m.from]);
+  auto [first, second, support] = contact_ranks(p, m);
   return {196 + 49 * t + 7 * first + second, 539 + 7 * t + support};
 }
 std::array<int, relations> describe(const Position &p) {
@@ -473,7 +486,7 @@ void Model::set(const std::vector<int> &v) {
   }
   if (v.size() >= v7size) {
     auto e = v.begin() + v6size;
-    if (e[MateProbe] < NoProbe || e[MateProbe] > LimitHorizon ||
+    if (e[MateProbe] < NoProbe || e[MateProbe] > ForkChecks ||
         e[SearchedPenalty] < 0 || e[SearchedPenalty] > 1)
       throw std::invalid_argument("search experiment");
   }

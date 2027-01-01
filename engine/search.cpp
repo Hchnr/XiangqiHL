@@ -242,7 +242,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   int stand = quiet ? static_eval(p) : 0;
   bool stop_quiet =
       quiet && (!q || stand >= beta || d <= -(tuned ? o[QDepth] : 4));
-  // Test the incoming window before stand pat raises alpha. Modes 5–11
+  // Test the incoming window before stand pat raises alpha. Modes 5–12
   // each extend the all-window probe without resetting the capture depth.
   const bool probe_entry =
       probe == AllWindows || probe >= AfterOnlyEvasion ||
@@ -251,6 +251,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       quiet && !stop_quiet &&
       ((d == 0 && probe_entry) ||
        (d == -1 && (probe_after_evasion || probe == ExtraQply)));
+  const bool forks = probe_leaf && probe == ForkChecks;
   const bool probe_stalemate =
       probe_leaf && probe == SparseStalemate && p.pieces <= 5;
   // A shallow null-window cutoff needs a legal witness for adjudication
@@ -316,8 +317,11 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                         (probe == WideForcedMate && beta > alpha + 1);
     if (longer && forced_mate(g, moves, pv))
       best = win - ply - 3;
-    // Preserve the capture order and indices used by the ordinary qsearch.
-    std::erase_if(moves, [&](Move m) { return !p.piece[m.to]; });
+    // At the entry only, keep a quiet check if the mover also attacks
+    // a rook, cannon or horse. The ordinary search verifies each evasion.
+    std::erase_if(moves, [&](Move m) {
+      return !p.piece[m.to] && !(forks && attacks_major(p, m));
+    });
   }
   if (q && quiet) {
     // A capture can still deliver a shorter mate.
@@ -374,8 +378,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     // 2*(17 rook + 17 cannon + 8 horse + 4 elephant + 4 advisor)
     // + 5*3 soldier + 4 general is an upper bound before blocking.
     QuietMap map;
-    // Quiet qsearch nodes have only captures left after the mate probe.
-    if (model.safety_order && !quiet)
+    if (model.safety_order && (!quiet || forks))
       map.prepare(p);
     std::array<int, 119> scores;
     if (moves.size() > scores.size())
@@ -529,7 +532,10 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                    (f[CheckExtend] && gives && d <= 2) ||
                    (f[ReTake] && victim && m.to == prev &&
                     value(victim) >= 400 && d == 1));
-    int full = d - 1 + int(extend);
+    // The fork check reaches an in-check node at d=0. Its evasion
+    // consumes a ply, leaving d=-1 for a capture on a different square
+    // before QRecap restricts the search to recaptures.
+    int full = d - 1 + int(extend || (forks && !victim));
     auto child_score = [&](int depth, int upper) {
       return -solve(g, depth, ply + 1, -upper, -alpha, child,
                     follow && m == last, extensions - int(extend), probe_reply);
