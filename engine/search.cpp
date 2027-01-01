@@ -431,9 +431,16 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     bool skip = false;
     if (opt.prune && !checked && !gives && std::abs(alpha) < 20000) {
       if (q) {
+        // At the third qsearch ply a different rook, horse or cannon may
+        // be hanging. Change target only for a gain of more than a pawn
+        // after a short sequence of legal recaptures.
+        const bool gain = t[QCount] == 2 && f[QRecap] && d == -2 &&
+                          m.to != prev && value(victim) >= value('n') &&
+                          reply_gain(g.position(), m.to, 3) + value('p') <
+                              value(victim);
         skip =
             (late && o[Delta] > 0 && best + value(victim) + o[Delta] < alpha) ||
-            (f[QRecap] && d <= -2 && m.to != prev) ||
+            (f[QRecap] && d <= -2 && m.to != prev && !gain) ||
             (f[QLimit] && m.to != prev &&
              (t[QCount] ? captures_searched >= 2 : index > 2)) ||
             (f[QFutility] && stand + value(victim) + 85 < alpha);

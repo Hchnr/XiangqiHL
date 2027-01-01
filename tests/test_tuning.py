@@ -48,7 +48,7 @@ class SearchTuning(unittest.TestCase):
             [1, 9, 0, 0],
             [0, 0, -1, 0],
             [0, 0, 65, 0],
-            [0, 0, 0, 2],
+            [0, 0, 0, 3],
         ):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 engine(BASE + suffix)
@@ -110,6 +110,44 @@ class SearchTuning(unittest.TestCase):
             self.assertEqual(
                 engine(S46).run(game, **no_q), engine(S46 + [mode, 0]).run(game, **no_q)
             )
+
+    def test_profitable_capture_on_another_square(self):
+        from hl.layout import METHODS, V4
+
+        # HL300 train game 674. After Black's horse takes the rook on d6,
+        # Red's cannon can take the other rook on a9 without being recaptured.
+        fen = "r3kCb2/4n4/b6cr/3R2p1p/p6P1/9/P1P3P1c/N1C1B4/4A3R/2B1KA1N1 b - - 0 19"
+        g = xq.Game(fen)
+        old, new = S46 + [3, 0], S46 + [3, 0]
+        new[-3] = 2
+        opts = dict(depth=1, force="h7h0")
+        prefix = ["h7h0", "e2g0", "e8d6"]
+        self.assertEqual(engine(old).run(g, **opts)["lines"], [(223, prefix, True)])
+        r = engine(new).run(g, **opts)
+        self.assertEqual(r["lines"], [(-492, prefix + ["f9a9"], True)])
+        self.assertEqual((r["nodes"], r["qnodes"]), (7, 6))
+        short = engine(new).run(g, nodes=6, **opts)
+        self.assertEqual(short["lines"], [(0, ["h7h0"], False)])
+        # The exception neither extends the horizon nor changes a model
+        # with unrestricted captures.
+        for i, setting in ((0, 2), (V4 + METHODS.index("qrecap"), 0)):
+            a, b = old.copy(), new.copy()
+            a[i] = b[i] = setting
+            self.assertEqual(engine(a).run(g, **opts), engine(b).run(g, **opts))
+
+    def test_protected_capture_still_pruned(self):
+        # HL600 train game 1235. The horse can take the cannon on e2,
+        # but the bishop can recapture. The net gain is just 50.
+        fen = "2baka3/2n1c4/4c3b/P4PN1p/2pr5/3nC4/2P1P3P/N3C4/4A4/2B1KAB1R w - - 13 23"
+        g = xq.Game(fen)
+        old, new = S46 + [3, 0], S46 + [3, 0]
+        new[-3] = 2
+        opts = dict(depth=1, force="g6i7")
+        r = engine(new).run(g, **opts)
+        self.assertEqual(r, engine(old).run(g, **opts))
+        for m in r["lines"][0][1]:
+            g.push(m)
+        self.assertEqual(xq.exchange(g, "d4e2"), 50)
 
     def test_limit_horizon(self):
         game = xq.Game("3k5/9/9/9/9/9/9/9/R8/5K3 b - - 118 1")
