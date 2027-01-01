@@ -1,5 +1,6 @@
 import unittest
 import random
+from importlib.util import find_spec
 from arena.referee import State
 from tests.vectors import PERFT
 import xq_native as xq
@@ -112,3 +113,54 @@ class Relations(unittest.TestCase):
                     if g.verdict()[0] != "*":
                         break
                     g.push(rng.choice(g.legal()))
+
+
+@unittest.skipUnless(find_spec("numpy"), "relation fits require NumPy")
+class RelationFits(unittest.TestCase):
+    def test_feature_groups(self):
+        from hl.layout import PRIOR, SOURCE, W
+        from tune.relations import COMBINED, MATERIAL, PARTNERS, PROFILES
+
+        self.assertEqual(
+            {k: len(v) for k, v in PROFILES.items()},
+            dict(partners=47, pressure=375, combined=525, palace=303, tactical=245),
+        )
+        offset = PRIOR - W
+        self.assertEqual(
+            PARTNERS,
+            {368, 369} | {offset + i for i in [*range(350, 392), 629, 630, 631]},
+        )
+        self.assertTrue(all(group <= COMBINED for group in PROFILES.values()))
+        self.assertTrue(
+            COMBINED.isdisjoint(MATERIAL | set(range(offset + 392, offset + 399)))
+        )
+        self.assertEqual(max(COMBINED), offset + SOURCE - EXTRA - 1)
+
+    def test_fit_preserves_material_and_excludes_held_games(self):
+        from unittest.mock import patch
+
+        import numpy as np
+
+        from hl.layout import PRIOR, SOURCE, W
+        from tune.relations import fit
+
+        m = np.zeros((5, 11), dtype=int)
+        m[:, 0], m[:, 4] = [0, 1, 1, 8, 2], 1
+        x = np.zeros((len(m), PRIOR - W + SOURCE - EXTRA))
+        x[:, [200, 350, 368, PRIOR - W + 350, -1]] = 1
+        batch = (0, m, x, np.zeros(len(m)), np.array([True] * 4 + [False]))
+        with patch("tune.relations.leaf_batches", return_value=[batch]):
+            first = list(fit(initial(), []))
+            m[[0, 3], 4] = -1
+            second = list(fit(initial(), []))
+        for (name, v, stats), (_, other, repeat) in zip(first, second, strict=True):
+            self.assertEqual((stats["train"], stats["held"]), (2, 2))
+            self.assertEqual(v, other)
+            self.assertNotEqual(stats["wdl_mse"], repeat["wdl_mse"])
+            changed = {i for i, (a, b) in enumerate(zip(v, initial())) if a != b}
+            expected = {W + 368, EXTRA + 350} if name != "palace" else set()
+            if name in ("palace", "pressure", "combined"):
+                expected.add(W + 200)
+            if name in ("pressure", "combined", "tactical"):
+                expected.add(SOURCE - 1)
+            self.assertEqual(changed, expected)
