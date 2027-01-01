@@ -114,3 +114,14 @@ done
 ```bash
 python3 -m tune.timed "$run" "$PWD/build-dev/b0" --parent "$PWD/build6/b0" --workers 6 --through smoke
 ```
+
+### 小范围估值试验
+
+49–52 号从 R595 重新出发，只改六个子力项或位置表后的 27 个基础估值项。用与 `leaf` 相同的主变叶子、局号留出规则和红方终局目标，固定其余权重，按带正则项的逻辑损失迭代五次，最后取整。49、50 号使用拟合增量，51、52 号将对应的整数增量减半后取整。候选差分见 [recipes.py](../tune/recipes.py)，这四项不参加 S46 的选型。
+
+留出样本 36,199 行。子力版的均方误差从 0.454171 降到 0.452724，27 项版本降到 0.452966。按整局聚类，差值标准误分别为 0.000951 和 0.001056。预测误差的变化较小，需要对局检验。
+
+```bash
+python3 -m tune.material "$CACHE"
+python3 -m tune.screen "$run" 49 50 51 52 --workers 4
+```

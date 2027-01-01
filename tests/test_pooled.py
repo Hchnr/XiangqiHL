@@ -7,10 +7,23 @@ if find_spec("numpy") is None:
 
 import numpy as np
 
+from tune.material import estimate
 from tune.pooled import features, rank_metrics, subset
 
 
 class PooledTest(unittest.TestCase):
+    def test_material_split_by_game(self):
+        rows = np.array(
+            [[i, (i % 3) - 1, 80, i % 2, i % 3] for i in range(20)] * 2, dtype=float
+        )
+        delta, report = estimate(rows, 2)
+        self.assertEqual((report["train"], report["held"]), (34, 6))
+        self.assertTrue(any(delta))
+        rows[rows[:, 0] % 8 == 0, 1] = 1
+        repeat, other = estimate(rows, 2)
+        self.assertEqual(delta, repeat)
+        self.assertNotEqual(report["mse"], other["mse"])
+
     def test_uniform_ties(self):
         values = rank_metrics(
             np.zeros(10), np.array([3, 7]), np.array([0, 3]), np.array([-1, 4])
