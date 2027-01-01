@@ -21,7 +21,7 @@ void Game::advance(Move m) {
 
 void Game::push(Move m) {
   const auto list = legal();
-  if (adjudicate(!list.empty()).result != "*")
+  if (adjudicate(!list.empty()))
     throw std::invalid_argument("game already ended");
   if (std::find(list.begin(), list.end(), m) == list.end())
     throw std::invalid_argument("illegal move " + m.uci());
@@ -73,14 +73,18 @@ Verdict Game::cycle(int first) const {
   return {
       result, "repetition", first, {label[grade[Red]], label[grade[Black]]}};
 }
-Verdict Game::verdict() const { return adjudicate(position().has_legal()); }
+Verdict Game::verdict() const {
+  if (auto v = adjudicate(position().has_legal()))
+    return *v;
+  return {};
+}
 
-Verdict Game::adjudicate(bool has_legal) const {
+std::optional<Verdict> Game::adjudicate(bool has_legal) const {
   const auto &p = position();
   if (!has_legal)
-    return {loses(p.turn), p.in_check ? "checkmate" : "stalemate"};
+    return Verdict{loses(p.turn), p.in_check ? "checkmate" : "stalemate"};
   if (!p.attackers)
-    return {"1/2-1/2", "insufficient"};
+    return Verdict{"1/2-1/2", "insufficient"};
   int hits = 1;
   for (int i = static_cast<int>(path.size()) - 2; i >= 0; i -= 2) {
     // Captures are irreversible, including when exempt checks stop the clock.
@@ -91,8 +95,8 @@ Verdict Game::adjudicate(bool has_legal) const {
       return cycle(i);
   }
   if (p.clock >= 120)
-    return {"1/2-1/2", "limit"};
-  return {};
+    return Verdict{"1/2-1/2", "limit"};
+  return std::nullopt;
 }
 
 // Exercise every legal branch, not just the sampled playout. Equality covers

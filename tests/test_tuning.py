@@ -233,6 +233,31 @@ class SearchTuning(unittest.TestCase):
             self.assertEqual((short["depth"], short["nodes"]), (0, 2))
             self.assertEqual(short["lines"], [(0, ["d9e9"], False)])
 
+    def test_pruned_quiet_reply_can_force_repetition(self):
+        # Without move ordering d0c0 comes after d0e0, beyond QuietTail=1.
+        # It still has to be searched if it ends the game by repetition,
+        # even if the same ply would also reach the quiet limit.
+        row = next(r for r in cases() if r["case"] == "6")
+        moves = row["moves"].split()
+        opts = dict(
+            depth=2, force=moves[-2], iterative=False,
+            ordering=False, table=False, qsearch=False,
+        )
+        for clock in (0, 120 - len(moves)):
+            game = xq.Game(at(row["position"], clock))
+            for move in moves[:-2]:
+                game.push(move)
+            search = engine(BASE + [0, 0, 1, 0])
+            report = search.run(game, **opts)
+            self.assertEqual(report["lines"], [(-29998, moves[-2:], True)])
+            search.clear()
+            fresh = search.run(xq.Game(game.fen()), **opts)
+            if clock:
+                self.assertEqual(fresh["lines"][0][0], 0)
+            else:
+                self.assertLess(abs(fresh["lines"][0][0]), 20000)
+                self.assertEqual(fresh["nodes"], 3)
+
     def test_limit_horizon_history_and_exemptions(self):
         # In case 6 Black can force a third occurrence on the very last ply.
         row = next(r for r in cases() if r["case"] == "6")
