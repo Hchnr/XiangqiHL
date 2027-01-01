@@ -11,13 +11,18 @@ Game::Game(std::string_view fen) : history{Position::parse(fen)} {}
 void Game::advance(Move m) {
   auto next = position().after(m);
   history.push_back(next);
-  path.push_back(m);
+  try {
+    path.push_back(m);
+  } catch (...) {
+    history.pop_back();
+    throw;
+  }
 }
 
 void Game::push(Move m) {
-  if (verdict().result != "*")
-    throw std::invalid_argument("game already ended");
   const auto list = legal();
+  if (adjudicate(!list.empty()).result != "*")
+    throw std::invalid_argument("game already ended");
   if (std::find(list.begin(), list.end(), m) == list.end())
     throw std::invalid_argument("illegal move " + m.uci());
   advance(m);
@@ -68,7 +73,7 @@ Verdict Game::cycle(int first) const {
   return {
       result, "repetition", first, {label[grade[Red]], label[grade[Black]]}};
 }
-Verdict Game::verdict() const { return adjudicate(!legal().empty()); }
+Verdict Game::verdict() const { return adjudicate(position().has_legal()); }
 
 Verdict Game::adjudicate(bool has_legal) const {
   const auto &p = position();

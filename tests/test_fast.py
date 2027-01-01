@@ -2,6 +2,7 @@ import random
 import unittest
 import xq_native as xq
 from arena.referee import Referee, State, decode
+from tests.test_rules import CHECKS, LONG
 from tests.vectors import PERFT
 
 
@@ -30,6 +31,29 @@ class FastPath(unittest.TestCase):
                     captures, [m for m in legal if ref.state.board[decode(m)[1]]]
                 )
                 self.assertEqual((witness, exists), (bool(legal),) * 2)
+
+    def test_history_growth_and_divergence(self):
+        game = xq.Game(LONG)
+        states = []
+        for move in CHECKS[:21]:
+            states.append((game.state(), game.captures(), game.verdict()))
+            game.push(move)
+        self.assertTrue(game.state()[-1])
+        # Both replies start at the exempt check. Only the capture resets all
+        # counters. Reusing the same vector capacity must not leak either line.
+        start = game.state()
+        for reply in (CHECKS[21], "e7e8", CHECKS[21]):
+            game.push(reply)
+            ref = Referee(LONG)
+            for move in CHECKS[:21] + [reply]:
+                ref.push(move)
+            self.assertEqual(game.fen(), ref.state.fen())
+            self.assertEqual(game.state()[4:], (list(ref.state.checks), ref.state.skip))
+            self.assertEqual(game.pop(), reply)
+            self.assertEqual(game.state(), start)
+        for move, expected in zip(reversed(CHECKS[:21]), reversed(states), strict=True):
+            self.assertEqual(game.pop(), move)
+            self.assertEqual((game.state(), game.captures(), game.verdict()), expected)
 
     def test_move_witness(self):
         rng = random.Random(72108)
