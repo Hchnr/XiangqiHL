@@ -104,7 +104,7 @@ if __name__ == "__main__":
     parser.add_argument("--through", choices=STAGES, default="pre")
     groups = parser.add_mutually_exclusive_group()
     parser.set_defaults(group="probes")
-    for name in ("followups", "frontier"):
+    for name in ("followups", "frontier", "forcing"):
         slots = SERIES[name].slots
         groups.add_argument(
             f"--{name}",

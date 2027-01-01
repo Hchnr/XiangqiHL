@@ -121,17 +121,38 @@ FRONTIER_EXCLUDED = {
     167536342,
 }
 
+# S112–119 test short forcing sequences against S70.
+FORCING_START = 177532001
+FORCING_SIZES = dict(screen=512, anchor=128, retest=512, pre=256, confirm=256)
+FORCING_SHA = "3aad4decb46e0c897fa0b275e91305d6eff53ef25400296f607890a8eb86977f"
+FORCING_EXCLUDED = {
+    177532046,
+    177532050,
+    177532556,
+    177533027,
+    177533037,
+    177533225,
+    177533249,
+    177533490,
+    177533920,
+    177534271,
+}
+
 POOLS = {
     "refinements": (START, SIZES, EXCLUDED, SHA),
     "probes": (PROBE_START, PROBE_SIZES, PROBE_EXCLUDED, PROBE_SHA),
     "followups": (FOLLOWUP_START, FOLLOWUP_SIZES, FOLLOWUP_EXCLUDED, FOLLOWUP_SHA),
+    "forcing": (FORCING_START, FORCING_SIZES, FORCING_EXCLUDED, FORCING_SHA),
     "frontier": (FRONTIER_START, FRONTIER_SIZES, FRONTIER_EXCLUDED, FRONTIER_SHA),
 }
 
 
-def rebuild(pool, *, probes=False, followups=False, frontier=False):
+def rebuild(pool, *, group=None, probes=False, followups=False, frontier=False):
+    # Keep the original Python flags as aliases for archived commands.
     choices = {"probes": probes, "followups": followups, "frontier": frontier}
     enabled = [name for name, active in choices.items() if active]
+    if group is not None:
+        enabled.append(group)
     if len(enabled) > 1:
         raise ValueError("mixed opening pools")
     start, sizes, excluded, expected = POOLS[enabled[0] if enabled else "refinements"]
@@ -169,18 +190,11 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--workers", type=int, default=4)
     groups = parser.add_mutually_exclusive_group()
-    groups.add_argument(
-        "--probes", action="store_true", help="generate the separate S68–83 pool"
-    )
-    groups.add_argument(
-        "--followups", action="store_true", help="generate the separate S84–87 pool"
-    )
-    groups.add_argument(
-        "--frontier", action="store_true", help="generate the separate S88–111 pool"
-    )
+    for name in POOLS:
+        if name != "refinements":
+            groups.add_argument(
+                f"--{name}", dest="group", action="store_const", const=name
+            )
     args = parser.parse_args()
     with Pool(args.workers) as pool:
-        data = rebuild(
-            pool, probes=args.probes, followups=args.followups, frontier=args.frontier
-        )
-        save(args.output, data)
+        save(args.output, rebuild(pool, group=args.group))

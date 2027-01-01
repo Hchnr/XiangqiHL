@@ -10,7 +10,7 @@ from hl.layout import SIZE
 from learn.model import engine, identity
 from tune import retest, screen
 from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
-from tune.recipes import FRONTIER, PARENT, S70, frontier_variants, read
+from tune.recipes import FORCING, FRONTIER, PARENT, S70, frontier_variants, read
 
 
 class Frontier(unittest.TestCase):
@@ -24,10 +24,35 @@ class Frontier(unittest.TestCase):
                 key = identity(v + [0] * (SIZE + 8 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), FRONTIER.stop)
+        self.assertEqual(len(seen), FORCING.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_forcing_pairs(self):
+        from tune.recipes import forcing_variants
+
+        base, models = forcing_variants()
+        spec = screen.SERIES["forcing"]
+        self.assertEqual(list(models), list(FORCING))
+        self.assertEqual(retest.slate("forcing"), (FORCING, (0, 4)))
+        self.assertEqual(sum(spec.sizes.values()), 1664)
+        control = read("models/dev595/s70.txt", S70, SIZE + 6)
+        pools = {
+            k: [dict(family_id=f"{k}-{i}") for i in range(spec.sizes[k])]
+            for k in ("screen", "anchor")
+        }
+        used = set()
+        for slot, (_, v) in models.items():
+            self.assertEqual(v[SIZE + 4], 9 + slot % 2)
+            self.assertEqual(v[: SIZE + 4], models[slot ^ 1][1][: SIZE + 4])
+            tasks = screen.jobs(pools, slot, v, base)
+            self.assertTrue(all(t[2] == control for t in tasks[:64]))
+            self.assertTrue(all(t[2] == base for t in tasks[64:]))
+            used.update(t[0]["family_id"] for t in tasks)
+        self.assertEqual(len(used), 640)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [111, 112], False)
 
     def test_slots_and_opponents(self):
         base, recipes = frontier_variants()

@@ -465,3 +465,19 @@ python3 -m tune.screen "$frontier" {88..111} --workers 4 --audit
 | 独立确认 | 200/124/188 | 51.17% | 56.25% | 46.09% | 48.24% | 47.66%–54.69% |
 
 S99 预选得分超过 50%，独立确认的单侧 95% 下界未超过 50%。继续推荐 S70，保留 S99 及其完整对局结果供复核。
+
+## S112–119 连续杀探测
+
+以同一份 S70 为主对手，R595 为锚点，分别测试模式 9 和 10。S112–113 沿用 S70 的其余配置，S114–115 使用 S99 的将区估值，S116–117 使用 S111 的将军排序，S118–119 开启 PVS。每组的两个模式用独立开局。样本按连续杀筛选的战术题只用于验证探测逻辑。
+
+种子从 177532001 开始，排除 M1、HL100–600 和此前四组开发池。新池 SHA-256 为 `3aad4decb46e0c897fa0b275e91305d6eff53ef25400296f607890a8eb86977f`。主筛 512、锚点 128、复测 512、预选及独立确认各 256 个开局族。沿用上一组的每着节点数、换色、筛选门槛和排序规则，最多两项进入复测。
+
+```bash
+forcing=$(mktemp -d)
+python3 -m tune.openings "$forcing/pools.json" --forcing --workers 4
+python3 -m tune.screen "$forcing" {112..119} --workers 4 --resume
+python3 -m tune.retest "$forcing" forcing --workers 4
+python3 -m tune.screen "$forcing" {112..119} --workers 4 --audit
+```
+
+复测第一名超过 50% 才运行 `python3 -m tune.challenge "$forcing" "$PWD/build/dev/b0" --forcing --workers 4 --through confirm`。预选得分和确认单侧 95% 下界均须超过 50%，且不得有故障。
