@@ -20,7 +20,8 @@ BALANCE = range(137, 145)
 WINDOW = range(145, 157)
 SCALE = range(157, 165)
 FORKS = range(165, 173)
-S156_SLOTS = range(SCALE.start, FORKS.stop)
+PAIRED = range(173, 181)
+S156_SLOTS = range(SCALE.start, PAIRED.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
@@ -506,3 +507,23 @@ def fork_variants():
             v[SIZE + 3 : SIZE + 5] = [count, 13]
             out.append((f"{name} mate_probe=13 qcount={count}", v))
     return base, dict(zip(FORKS, out, strict=True))
+
+
+PAIRED_FITS = {
+    "pair_core": "b3cd13e353d3ca1c25789124bbbc3cab63f95c079c46237484e9854a1de078c5",
+    "pair_end": "2ddc04f4f6ee3e2c2b32e439f99d26bdbdbfde669ad4e227b7c685fce2e44c4a",
+    "pair_tactics": "83a3644132e7d0434cf102b5957cddc8b1b9e4df19399e1fb18f0301aeac5337",
+}
+
+
+def paired_variants():
+    """S173–180 vary only the two linear evaluation tables of S156."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(PAIRED.start, base)
+    out = []
+    for name, sha in PAIRED_FITS.items():
+        fitted = read(f"models/dev595/{name}.txt", sha, len(parent))
+        for scale in ((1, 0.5) if name == "pair_tactics" else (1, 0.5, 0.25)):
+            v = [a + round(scale * (b - a)) for a, b in zip(parent, fitted, strict=True)]
+            out.append((f"S156 {name} x {scale}", v))
+    return base, dict(zip(PAIRED, out, strict=True))

@@ -17,6 +17,7 @@ from tune.recipes import (
     FORKS,
     FRONTIER,
     HORIZON,
+    PAIRED,
     PARENT,
     S70,
     S156,
@@ -38,10 +39,33 @@ class Frontier(unittest.TestCase):
                 key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 + 75 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), FORKS.stop)
+        self.assertEqual(len(seen), PAIRED.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_paired_candidates(self):
+        from hl.layout import EXTRA, PRIOR, SOURCE, W
+
+        spec = screen.SERIES["paired"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(PAIRED))
+        self.assertEqual(retest.slate("paired"), (PAIRED, (0, 4)))
+        self.assertEqual(sum(spec.sizes.values()), 1664)
+        control = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        for slot, (_, v) in models.items():
+            self.assertEqual(screen.primary(slot, base), control)
+            self.assertEqual(screen.parent_sha(slot), S156)
+            self.assertEqual(v[:W], control[:W])
+            self.assertEqual(v[W + 350 : W + 356], control[W + 350 : W + 356])
+            self.assertEqual(v[PRIOR:EXTRA], control[PRIOR:EXTRA])
+            self.assertEqual(v[SOURCE:], control[SOURCE:])
+            step = (slot - PAIRED.start) % 3
+            full = models[slot - step][1]
+            for a, b, weight in zip(control, full, v, strict=True):
+                self.assertEqual(weight, a + round((b - a) / 2**step))
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [172, 173], False)
 
     def test_fork_candidates(self):
         spec = screen.SERIES["forks"]
