@@ -86,6 +86,16 @@ class FixedOpponent(unittest.TestCase):
             "2f6007f3db03bfdd4bde0cb9a98d429ca29d9c2eb0803ffcd902d5c4f686fa80",
         )
 
+    def test_frozen_probe_winner(self):
+        parent = list(map(int, Path("models/dev595/s46.txt").read_text().split()))
+        saved = list(map(int, Path("models/dev595/s70.txt").read_text().split()))
+        self.assertEqual(saved, probe_variants()[1][70][1])
+        self.assertEqual(saved, parent + [3, 0])
+        self.assertEqual(
+            identity(saved),
+            "1ec746a121d7c704d21fbaecfe4fe57506a2d24ec4f1199e7a70c4177abf17ae",
+        )
+
     def test_material_only(self):
         base, trials = variants()
         for i, width in ((49, 6), (50, 27)):
