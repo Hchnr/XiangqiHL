@@ -67,6 +67,17 @@ enum Tuning { RootLate, RootDepth, QuietTail, QCount, TuningSize };
 constexpr int v6size = v5size + TuningSize;
 // Optional v7 suffix. Older models never enable either experiment.
 enum Experiment { MateProbe, SearchedPenalty, ExperimentSize };
+enum ProbeScope {
+  NoProbe,
+  RazorOnly,
+  WideOnly,
+  AllWindows,
+  WideOrRazor,
+  AfterOnlyEvasion,
+  AfterAnyEvasion,
+  ExtraQply,
+  SparseStalemate
+};
 constexpr int v7size = v6size + ExperimentSize;
 struct Model {
   bool enabled = false;

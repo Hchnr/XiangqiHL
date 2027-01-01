@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 import xq_native as xq
+from arena.referee import Referee
 from learn.model import engine
 from tests.test_rules import at
 from tests.vectors import A, B, C
@@ -66,11 +67,11 @@ class SearchTuning(unittest.TestCase):
                 )
 
     def test_experiment_shape_and_reset(self):
-        for extra in ([-1, 0], [5, 0], [0, -1], [0, 2], [0, 0, 0]):
+        for extra in ([-1, 0], [9, 0], [0, -1], [0, 2], [0, 0, 0]):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 engine(S46 + extra)
         for model in (BASE, S46, S46 + [0, 0]):
-            probe = engine(S46 + [3, 1])
+            probe = engine(S46 + [8, 1])
             probe.run(xq.Game(C), depth=1, force="b3b7")
             probe.configure(model)
             reference = engine(BASE if model == BASE else S46)
@@ -81,14 +82,12 @@ class SearchTuning(unittest.TestCase):
                 )
 
     def test_quiet_mate_at_horizon(self):
-        from arena.referee import Referee
-
         game = xq.Game(C)
         opts = dict(depth=1, force="b3b7")
         baseline = engine(S46).run(game, **opts)
         self.assertGreater(baseline["lines"][0][0], 0)
         self.assertEqual(baseline, engine(S46 + [1, 0]).run(game, **opts))
-        for mode in (2, 3, 4):
+        for mode in range(2, 9):
             e = engine(S46 + [mode, 0])
             report = e.run(game, **opts)
             score, pv, exact = report["lines"][0]
@@ -112,9 +111,85 @@ class SearchTuning(unittest.TestCase):
                 engine(S46).run(game, **no_q), engine(S46 + [mode, 0]).run(game, **no_q)
             )
 
+    def test_probe_after_evasion(self):
+        forced = "9/4k4/R2RN4/9/9/C8/1r7/9/9/3K5 w - - 0 1"
+        choice = "9/4k4/RNR1N4/9/9/Cn7/1r7/9/9/3K5 w - - 0 1"
+        for fen, move, replies, modes in (
+            (forced, "d7d8", {"e8e9"}, (5, 6, 7)),
+            (choice, "c7c8", {"e8e9", "e8e7"}, (6, 7)),
+        ):
+            g = xq.Game(fen)
+            g.push(move)
+            self.assertEqual(set(g.legal()), replies)
+            g.pop()
+            opts = dict(depth=1, force=move)
+            baseline = engine(S46 + [3, 0]).run(g, **opts)
+            self.assertLess(baseline["lines"][0][0], 29000)
+            for mode in (5, 6, 7, 8):
+                e = engine(S46 + [mode, 0])
+                report = e.run(g, **opts)
+                if mode not in modes:
+                    self.assertEqual(report, baseline)
+                    continue
+                score, pv, exact = report["lines"][0]
+                self.assertEqual((score, len(pv), exact), (29997, 3, True))
+                ref = Referee(fen)
+                for m in pv:
+                    ref.push(m)
+                self.assertEqual(ref.verdict()[:2], ("1-0", "checkmate"))
+                if fen == forced:
+                    self.assertEqual(pv, [move, "e8e9", "a4e4"])
+                    self.assertEqual((report["nodes"], report["qnodes"]), (4, 3))
+                    short = e.run(g, nodes=3, **opts)
+                    self.assertEqual(short["lines"], [(0, [move], False)])
+                    self.assertEqual(
+                        e.run(xq.Game(at(fen, 117)), **opts)["lines"][0][0], score
+                    )
+                    self.assertEqual(
+                        e.run(xq.Game(at(fen, 118)), **opts)["lines"][0][0], 0
+                    )
+
+    def test_capture_exposes_a_quiet_mate(self):
+        fen = "4k4/9/2R1N4/9/9/C8/1r7/9/9/3K5 w - - 0 1"
+        g = xq.Game(fen)
+        opts = dict(depth=1, force="c7b7")
+        for mode in (3, 5, 6, 8):
+            report = engine(S46 + [mode, 0]).run(g, **opts)
+            self.assertEqual(report["lines"][0][1], ["c7b7", "b3b7"])
+        # The capture loses immediately, but Black can decline it. The
+        # all-node probe should keep stand pat, not claim a forced mate.
+        ref = Referee(fen)
+        for m in ("c7b7", "b3b7", "a4e4"):
+            ref.push(m)
+        self.assertEqual(ref.verdict()[:2], ("1-0", "checkmate"))
+        v = S46 + [7, 0]
+        report = engine(v).run(g, **opts)
+        g.push("c7b7")
+        self.assertEqual(report["lines"], [(-xq.model_score(g, v), ["c7b7"], True)])
+
+    def test_sparse_stalemate_probe(self):
+        fen = "9/R3k4/5R3/9/9/9/4P4/9/9/4K4 b - - 0 1"
+        opts = dict(depth=1, force="e8e9")
+        for mode in (3, 5, 6, 7):
+            r = engine(S46 + [mode, 0]).run(xq.Game(fen), **opts)
+            self.assertGreater(r["lines"][0][0], -29000)
+        e = engine(S46 + [8, 0])
+        for n in (0, 118):
+            g = xq.Game(at(fen, n))
+            report = e.run(g, **opts)
+            score, pv, exact = report["lines"][0]
+            self.assertEqual((score, exact), (-29998, True))
+            self.assertEqual((report["nodes"], report["qnodes"]), (3, 2))
+            ref = Referee(at(fen, n))
+            for m in pv:
+                ref.push(m)
+            self.assertEqual(ref.verdict()[:2], ("1-0", "stalemate"))
+            self.assertEqual(e.run(g, nodes=2, **opts)["depth"], 0)
+        self.assertEqual(e.run(xq.Game(at(fen, 119)), **opts)["lines"][0][0], 0)
+
     def test_unsuccessful_probe_preserves_capture_search(self):
         original = engine(S46).run(xq.Game(), depth=1)
-        for probe in (1, 2, 3, 4):
+        for probe in range(1, 9):
             self.assertEqual(engine(S46 + [probe, 0]).run(xq.Game(), depth=1), original)
 
     def test_penalty_only_applies_when_enabled(self):
