@@ -73,6 +73,8 @@ struct Position {
   std::vector<Move> legal(Side mover) const;
   // In quiet positions the search needs captures plus a legal-move witness.
   std::vector<Move> tactical(bool &has_legal) const;
+  // In a quiet position, include quiet checks to probe immediate mates.
+  std::vector<Move> captures_and_checks(bool &has_legal) const;
   bool has_legal() const;
   Position after(Move) const; // caller supplies a legal move
   std::bitset<91> chased(Side mover) const;

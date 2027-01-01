@@ -151,14 +151,14 @@ void generate(const Position &b, int from, Emit emit) {
   }
 }
 
-template <bool captures>
-void generate_side(const Position &p, Side mover, std::vector<Move> &out) {
+template <bool captures, class Emit>
+void generate_side(const Position &p, Side mover, Emit emit) {
   // Preserve square order, skipping empty files within each rank.
   for (int y = 0; y < 10; ++y)
     for (unsigned row = p.ranks[y]; row; row &= row - 1) {
       int i = sq(std::countr_zero(row), y);
       if (color(p.piece[i]) == mover)
-        generate<captures>(p, i, [&](Move m) { out.push_back(m); });
+        generate<captures>(p, i, emit);
     }
 }
 } // namespace
@@ -341,7 +341,7 @@ bool Position::attacked_after(Move m, Side victim) const {
 std::vector<Move> Position::legal(Side mover) const {
   std::vector<Move> moves;
   moves.reserve(64);
-  generate_side<false>(*this, mover, moves);
+  generate_side<false>(*this, mover, [&](Move m) { moves.push_back(m); });
   // Chase analysis also calls legal() for the other side and on temporary
   // boards changed by relocate(), which does not maintain in_check.
   const bool checked = attacked(mover);
@@ -369,11 +369,24 @@ bool Position::has_legal() const {
 std::vector<Move> Position::tactical(bool &has_legal) const {
   std::vector<Move> moves;
   moves.reserve(12);
-  generate_side<true>(*this, turn, moves);
+  generate_side<true>(*this, turn, [&](Move m) { moves.push_back(m); });
   // Escape ordering flips the turn on a legal position. The nonmoving
   // general is safe, so a stale true flag only forces the full check.
   std::erase_if(moves, [&](Move m) {
     return exposes_general(*this, turn, in_check, m);
+  });
+  has_legal = !moves.empty() || this->has_legal();
+  return moves;
+}
+
+std::vector<Move> Position::captures_and_checks(bool &has_legal) const {
+  std::vector<Move> moves;
+  moves.reserve(12);
+  generate_side<false>(*this, turn, [&](Move m) {
+    // Reject quiet non-checks before testing for pins or storing them.
+    if ((piece[m.to] || attacked_after(m, other(turn))) &&
+        !exposes_general(*this, turn, in_check, m))
+      moves.push_back(m);
   });
   has_legal = !moves.empty() || this->has_legal();
   return moves;
