@@ -15,7 +15,7 @@ from learn.model import identity
 from tools.confirm600 import model_bytes, pieces_of, resample, write_once
 from tune.openings import SHA
 from tune.recipes import NEXT, PARENT, S46, variants
-from tune.screen import jobs, validate_games, verify_record
+from tune.screen import jobs, replay_pair, validate_games, verify_record
 
 # Exclusive 256-family blocks, counted from the end of screen. Choose each
 # block once before playing it. Never allocate the same families to a pilot.
@@ -37,22 +37,31 @@ def allocate(scores):
     return dict(zip(qualified, RESERVED))
 
 
-def plan(root):
+def plan(root, pool):
     if digest(root / "pools.json") != SHA:
         raise ValueError("unexpected opening pool")
     pools = json.loads((root / "pools.json").read_bytes())
     base, recipes = variants()
-    scores, inputs = {}, {}
-    for slot in REFINEMENTS:
-        path = root / f"pilot{slot:02}.gz"
+    scores, inputs, plies = {}, {}, {}
+    paths = {slot: root / f"pilot{slot:02}.gz" for slot in REFINEMENTS}
+    if not all(path.is_file() for path in paths.values()):
+        raise ValueError("incomplete S46 screening results")
+    for slot, path in paths.items():
+        inputs[slot] = digest(path)
         pilot = json.loads(gzip.decompress(path.read_bytes()))
         tasks = jobs(pools, slot, recipes[slot][1], base)
         scores[slot] = verify_record(pilot, slot, tasks)
-        inputs[slot] = digest(path)
+        counts = pool.map(
+            replay_pair, list(zip(tasks, pilot["pairs"], strict=True)), chunksize=1
+        )
+        plies[slot] = sum(counts)
+        print(slot, "rechecked", plies[slot], "plies", flush=True)
+    if any(digest(path) != inputs[slot] for slot, path in paths.items()):
+        raise ValueError("pilot changed during selection")
     blocks = allocate(scores)
     write_once(
         root / "refinements.json",
-        dict(pools=SHA, parent=S46, pilots=inputs, blocks=blocks),
+        dict(pools=SHA, parent=S46, pilots=inputs, plies=plies, blocks=blocks),
     )
     return blocks
 
@@ -117,6 +126,13 @@ def run(root, slot, pool, *, block=None):
     if not verify_record(pilot, slot, first)["passed"]:
         raise ValueError("candidate did not pass screening")
     cfg = config(root, slot, label, v, block=block)
+    if slot >= NEXT:
+        selection = json.loads((root / "refinements.json").read_bytes())
+        if (
+            selection["pilots"][str(slot)] != cfg["pilot"]
+            or selection["blocks"].get(str(slot)) != block
+        ):
+            raise ValueError("retest does not match verified selection")
     opponent = first[0][2]
     if identity(opponent) != cfg["parent"]:
         raise ValueError("wrong retest opponent")
@@ -167,7 +183,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with Pool(args.workers) as pool:
         if args.slot == "refinements":
-            blocks = plan(args.root)
+            blocks = plan(args.root, pool)
             print("S46 validation blocks", blocks, flush=True)
             for slot, block in blocks.items():
                 run(args.root, slot, pool, block=block)
