@@ -18,12 +18,17 @@ class PublishedResults(unittest.TestCase):
             (("smoke", "S46", "R595"), (58, 28, 42), 0.50390625),
             (("pre", "S46", "R595"), (237, 100, 175), 0.53125),
             (("confirm", "S46", "R595"), (248, 98, 166), 0.5498046875),
+            (("ablate", "S46", "Control"), (194, 114, 204), 0.4619140625),
         ):
             r = reports[key]
             self.assertEqual((r["w"], r["d"], r["l"]), wdl)
             self.assertEqual(r["lower95"], lower)
             self.assertEqual((r["red"] + r["black"]) / 2, r["score"])
         self.assertEqual(reports["retest", "S46", "R595"]["black"], 0.5)
+        self.assertEqual(
+            reports["target", "S46", "R595"],
+            dict(mean=0.01171875, low=-0.044921875, high=0.068359375),
+        )
 
     def test_external_alignment_and_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
