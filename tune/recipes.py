@@ -13,6 +13,8 @@ PROBES = range(68, 84)
 FOLLOWUPS = range(84, 88)
 FRONTIER = range(88, 112)
 FORCING = range(112, 120)
+HORIZON = range(120, 121)
+S70_SLOTS = range(FOLLOWUPS.start, HORIZON.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -28,7 +30,7 @@ def read(path, expected, size=SIZE):
 
 
 def parent_sha(slot):
-    if slot in FOLLOWUPS or slot in FRONTIER or slot in FORCING:
+    if slot in S70_SLOTS:
         return S70
     return PARENT if slot < NEXT else S46
 
@@ -36,7 +38,7 @@ def parent_sha(slot):
 def primary(slot, base):
     if slot < NEXT:
         return base
-    if slot in FOLLOWUPS or slot in FRONTIER or slot in FORCING:
+    if slot in S70_SLOTS:
         return read("models/dev595/s70.txt", S70, SIZE + 6)
     return read("models/dev595/s46.txt", S46, SIZE + 4)
 
@@ -326,3 +328,11 @@ def forcing_variants():
             v[SIZE + 4] = mode
             out.append((f"{label} mate={mode}", v))
     return base, dict(zip(FORCING, out, strict=True))
+
+
+def horizon_variants():
+    """S120 changes only the last quiet ply of S70."""
+    base = read("models/hl600/selected.txt", PARENT)
+    v = primary(HORIZON.start, base)
+    v[SIZE + 4] = 11
+    return base, {HORIZON.start: ("S70 mate=11", v)}

@@ -10,7 +10,7 @@ from hl.layout import SIZE
 from learn.model import engine, identity
 from tune import retest, screen
 from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
-from tune.recipes import FORCING, FRONTIER, PARENT, S70, frontier_variants, read
+from tune.recipes import FORCING, FRONTIER, HORIZON, PARENT, S70, frontier_variants, read
 
 
 class Frontier(unittest.TestCase):
@@ -24,10 +24,22 @@ class Frontier(unittest.TestCase):
                 key = identity(v + [0] * (SIZE + 8 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), FORCING.stop)
+        self.assertEqual(len(seen), HORIZON.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_limit_horizon(self):
+        spec = screen.SERIES["horizon"]
+        _, models = spec.models()
+        self.assertEqual(list(models), [120])
+        self.assertEqual(retest.slate("horizon"), (HORIZON, (0,)))
+        self.assertEqual(sum(spec.sizes.values()), 848)
+        control = read("models/dev595/s70.txt", S70, SIZE + 6)
+        self.assertEqual(models[120][1], control[:-2] + [11, 0])
+        self.assertEqual(screen.parent_sha(120), S70)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [119, 120], False)
 
     def test_forcing_pairs(self):
         from tune.recipes import forcing_variants

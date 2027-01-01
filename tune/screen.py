@@ -24,6 +24,8 @@ from tune.openings import (
     FORCING_SIZES,
     FRONTIER_SHA,
     FRONTIER_SIZES,
+    HORIZON_SHA,
+    HORIZON_SIZES,
     PROBE_SHA,
     PROBE_SIZES,
     SHA,
@@ -33,12 +35,14 @@ from tune.recipes import (
     FOLLOWUPS,
     FORCING,
     FRONTIER,
+    HORIZON,
     NEXT,
     PARENT,
     PROBES,
     followup_variants,
     forcing_variants,
     frontier_variants,
+    horizon_variants,
     parent_sha,
     primary,
     probe_variants,
@@ -60,6 +64,7 @@ SERIES = {
     "followups": Series(FOLLOWUPS, FOLLOWUP_SHA, FOLLOWUP_SIZES, followup_variants),
     "frontier": Series(FRONTIER, FRONTIER_SHA, FRONTIER_SIZES, frontier_variants),
     "forcing": Series(FORCING, FORCING_SHA, FORCING_SIZES, forcing_variants),
+    "horizon": Series(HORIZON, HORIZON_SHA, HORIZON_SIZES, horizon_variants),
 }
 
 
