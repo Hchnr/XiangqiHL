@@ -17,15 +17,21 @@ from learn.duel import aggregate, score
 from tests.pikafish import HASHES
 from tools.confirm600 import BUILD_SHA, CLOCK, NODES, paired_diff, pieces_of, write_once
 from tune.challenge import VERSIONS
-from tune.openings import PROBE_SHA, SHA, SIZES, WINDOW_SHA
-from tune.recipes import PARENT, S46, S70, S156, read
+from tune.openings import PROBE_SHA, RELABEL_SHA, SHA, SIZES, WINDOW_SHA
+from tune.recipes import PARENT, S46, S70, S156, S225, read
 from tune.timed import NAMES, ROLES, verify, work
 
 BUDGET = "300"
 CHALLENGE = ["S70", "Trial"]
 WINDOW = ["S156", "S70"]
+RELABEL = ["S225", "S156"]
 WINDOW_SIZE = SIZE + 8 + 588 + 225 + 1
-ENGINE_NAMES = {**NAMES, "S70": VERSIONS[SIZE + 6], "S156": VERSIONS[WINDOW_SIZE]}
+ENGINE_NAMES = {
+    **NAMES,
+    "S70": VERSIONS[SIZE + 6],
+    "S156": VERSIONS[WINDOW_SIZE],
+    "S225": VERSIONS[WINDOW_SIZE],
+}
 
 
 def summarize(ops, records, roles=ROLES):
@@ -155,60 +161,93 @@ def calibration_manifest(files, roles):
     )
 
 
-def window_inputs(root, prior, window, binary):
-    """Validate S156 and the S70 → S46 → R595 calibration chain."""
+def timed_inputs(current, previous, roles, identity, parent, pools):
+    """The first previous file is the parent model. Preserve legacy file order."""
+    role = roles[0]
+    model = Path(f"models/dev595/{role.lower()}.txt").resolve()
+    read(model, identity, WINDOW_SIZE)
+    clock = current / "challenge/manifest.json"
+    paths = [model, *previous, clock, current / "challenge/trial.txt"]
+    frozen = [digest(p) for p in paths]
+    binding = json.loads(clock.read_bytes())
+    if (
+        binding["slot"] != int(role[1:])
+        or binding["roles"] != roles
+        or binding["names"] != {r: ENGINE_NAMES[r] for r in roles}
+        or binding["clock"] != list(CLOCK)
+        or binding["model"] != identity
+        or binding["parent"] != parent
+        or binding["pools"] != pools
+        or binding["files"][1:3] != frozen[:2]
+        or frozen[-1] != frozen[0]
+    ):
+        raise ValueError(f"wrong {role} challenge binding")
+    return paths, frozen, binding["files"][0]
+
+
+def prior_calibration(directory, files, roles):
+    source = directory / "calibration"
+    config = source / "manifest.json"
+    if json.loads(config.read_bytes()) != calibration_manifest(files, roles):
+        raise ValueError(f"changed {roles[0]} calibration")
+    return config, source / "report.json"
+
+
+def window_reference(root, prior, window):
+    """Validate the S156 chain without needing earlier executables on disk."""
     if len({(d / "calibration").resolve() for d in (root, prior, window)}) != 3:
         raise ValueError("S156 requires separate calibration directories")
     old, hashes, trial, build = reference_inputs(root, prior)
-    source = prior / "calibration"
-    config = source / "manifest.json"
-    if json.loads(config.read_bytes()) != calibration_manifest(
-        [build, *hashes], CHALLENGE
-    ):
-        raise ValueError("changed S70 calibration")
+    config, report = prior_calibration(prior, [build, *hashes], CHALLENGE)
     base = Path("models/hl600/selected.txt").resolve()
     read(base, PARENT)
     baseline = json.loads((root / "calibration/manifest.json").read_bytes())
     if baseline["files"][3] != digest(base):
         raise ValueError("changed R595 model")
     first = json.loads((root / "calibration/report.json").read_bytes())
-    second = json.loads((source / "report.json").read_bytes())
+    second = json.loads(report.read_bytes())
     if second["Trial"] != trial or any(
         len(row["files"]) != SIZES["target"] for row in (first["R595"], second["S70"])
     ):
         raise ValueError("unpaired S70 calibration")
-    model = Path("models/dev595/s156.txt").resolve()
-    read(model, S156, WINDOW_SIZE)
-    clock = window / "challenge/manifest.json"
-    paths = [
-        binary,
-        model,
-        *old,
-        base,
-        root / "timed/manifest.json",
-        config,
-        source / "report.json",
-        clock,
-        window / "challenge/trial.txt",
-    ]
-    frozen = [digest(p) for p in paths]
-    binding = json.loads(clock.read_bytes())
-    if (
-        binding["slot"] != 156
-        or binding["roles"] != WINDOW
-        or binding["names"] != {role: ENGINE_NAMES[role] for role in WINDOW}
-        or binding["clock"] != list(CLOCK)
-        or binding["model"] != S156
-        or binding["parent"] != S70
-        or binding["pools"] != WINDOW_SHA
-        or binding["files"][:3] != frozen[:3]
-        or frozen[-1] != frozen[1]
-    ):
+    previous = [*old, base, root / "timed/manifest.json", config, report]
+    paths, frozen, build = timed_inputs(
+        window, previous, WINDOW, S156, S70, WINDOW_SHA
+    )
+    return paths, frozen, build, first, second
+
+
+def window_inputs(root, prior, window, binary):
+    paths, frozen, build, first, second = window_reference(root, prior, window)
+    if digest(binary) != build:
         raise ValueError("wrong S156 challenge binding")
-    return paths, frozen, first, second
+    return [binary, *paths], [build, *frozen], first, second
 
 
-def run(root, trial, parent, cpus, *, challenge=None, window=None):
+def relabel_inputs(root, prior, window, relabel, binary):
+    """Bind the S225 timed build to S156's complete archived calibration."""
+    if len({(d / "calibration").resolve() for d in (root, prior, window, relabel)}) != 4:
+        raise ValueError("S225 requires separate calibration directories")
+    old, hashes, build, first, second = window_reference(root, prior, window)
+    config, report = prior_calibration(window, [build, *hashes], WINDOW)
+    third = json.loads(report.read_bytes())
+    if third["S70"] != second["S70"] or len(third["S156"]["files"]) != SIZES["target"]:
+        raise ValueError("unpaired S156 calibration")
+    pool = relabel / "pools.json"
+    if digest(pool) != RELABEL_SHA:
+        raise ValueError("wrong S225 opening pool")
+    previous = [*old, config, report, pool]
+    paths, frozen, build = timed_inputs(
+        relabel, previous, RELABEL, S225, S156, RELABEL_SHA
+    )
+    if digest(binary) != build:
+        raise ValueError("wrong S225 challenge binding")
+    return [binary, *paths], [build, *frozen], first, second, third
+
+
+def run(root, trial, parent, cpus, *, challenge=None, window=None, relabel=None):
+    if sum(mode is not None for mode in (challenge, window, relabel)) > 1:
+        raise ValueError("choose only one calibration mode")
     if (
         not cpus
         or len(cpus) != len(set(cpus))
@@ -225,18 +264,22 @@ def run(root, trial, parent, cpus, *, challenge=None, window=None):
     if len(ops) != SIZES["target"]:
         raise ValueError("incomplete target pool")
     references, reports = {}, []
-    if window is not None:
-        if challenge is not None:
-            raise ValueError("choose only one calibration mode")
-        prior, current = window
-        paths, frozen, first, second = window_inputs(root, prior, current, trial)
-        reports = [(ROLES, first), (CHALLENGE, second)]
-        dest = current / "calibration"
-        roles, active = WINDOW, ["S156"]
-        commands = dict(S156=[str(trial), "--model", str(paths[1])])
-        for role in ROLES:
-            references[role] = (root / "calibration", first[role])
-        references["S70"] = (prior / "calibration", second["S70"])
+    if relabel is not None or window is not None:
+        if relabel is not None:
+            chain, inputs, roles = relabel, relabel_inputs, RELABEL
+        else:
+            chain, inputs, roles = window, window_inputs, WINDOW
+        paths, frozen, *history = inputs(root, *chain, trial)
+        previous_roles = (ROLES, CHALLENGE, WINDOW)[: len(chain)]
+        reports = list(zip(previous_roles, history, strict=True))
+        for source, (players, data) in zip((root, *chain[:-1]), reports, strict=True):
+            # Later reports repeat the control statistics. The game files
+            # always live in the first archive for each player.
+            for role in players:
+                references.setdefault(role, (source / "calibration", data[role]))
+        dest = chain[-1] / "calibration"
+        active = [roles[0]]
+        commands = {roles[0]: [str(trial), "--model", str(paths[1])]}
     elif challenge is None:
         a = Path("models/dev595/s46.txt").resolve()
         b = Path("models/hl600/selected.txt").resolve()
@@ -342,6 +385,13 @@ if __name__ == "__main__":
         metavar=("S70_ROOT", "S156_ROOT"),
         help="play only S156 after replaying archived S46, R595 and S70",
     )
+    mode.add_argument(
+        "--relabel",
+        type=Path,
+        nargs=3,
+        metavar=("S70_ROOT", "S156_ROOT", "S225_ROOT"),
+        help="play only S225 after replaying archived S46, R595, S70 and S156",
+    )
     parser.add_argument("--cpu", type=int, required=True, nargs="+")
     args = parser.parse_args()
     run(
@@ -351,4 +401,5 @@ if __name__ == "__main__":
         args.cpu,
         challenge=args.challenge.resolve() if args.challenge else None,
         window=tuple(p.resolve() for p in args.window) if args.window else None,
+        relabel=tuple(p.resolve() for p in args.relabel) if args.relabel else None,
     )
