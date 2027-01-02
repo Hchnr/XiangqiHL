@@ -30,6 +30,8 @@ from tune.openings import (
     CONTEXT_SIZES,
     CONTINUATION_SHA,
     CONTINUATION_SIZES,
+    ENDTEMPO_SHA,
+    ENDTEMPO_SIZES,
     EXPOSURE_SHA,
     EXPOSURE_SIZES,
     FOLLOWUP_SHA,
@@ -87,6 +89,7 @@ from tune.recipes import (
     CONTEXT,
     CONTINUATION,
     FOLLOWUPS,
+    ENDTEMPO,
     EXPOSURE,
     FORCING,
     FORKS,
@@ -117,6 +120,7 @@ from tune.recipes import (
     combined_variants,
     context_variants,
     continuation_variants,
+    endtempo_variants,
     exposure_variants,
     followup_variants,
     forcing_variants,
@@ -189,6 +193,7 @@ SERIES = {
     "exposure": Series(EXPOSURE, EXPOSURE_SHA, EXPOSURE_SIZES, exposure_variants),
     "qreply": Series(QREPLY, QREPLY_SHA, QREPLY_SIZES, qreply_variants),
     "qtempo": Series(QTEMPO, QTEMPO_SHA, QTEMPO_SIZES, qtempo_variants),
+    "endtempo": Series(ENDTEMPO, ENDTEMPO_SHA, ENDTEMPO_SIZES, endtempo_variants),
 }
 
 

@@ -7,6 +7,36 @@ from learn.model import engine
 
 @unittest.skipUnless(find_spec("numpy"), "requires NumPy")
 class PairedLeaves(unittest.TestCase):
+    def test_discount_uses_attacker_count_at_the_leaf(self):
+        from tune.paired import leaf_terms
+        from tune.relabel import reference_model
+
+        game = xq.Game()
+        state = game.state()
+        v = reference_model("S259") + [0, 20, 12]
+        search = engine(v)
+        # The root has 22 attackers. Only the last qply crosses the
+        # threshold in the even-length b2b6 line.
+        cases = (("a0a1", 21, -24), ("b2b9", 20, -12), ("b2b6", 20, 12))
+        for move, count, bonus in cases:
+            search.clear()
+            report = search.run(game, nodes=16000, depth=3, force=move)
+            score, pv, exact = report["lines"][0]
+            self.assertTrue(exact)
+            for m in pv[:-1]:
+                game.push(m)
+            if move == "b2b6":
+                self.assertEqual(game.captures()[4], 21)
+            game.push(pv[-1])
+            self.assertEqual(game.captures()[4], count)
+            self.assertEqual(score, (-1) ** len(pv) * xq.model_score(game, v) + bonus)
+            for _ in pv:
+                game.pop()
+            row = leaf_terms(search, v, game, move)
+            self.assertIsNotNone(row)
+            self.assertEqual((row[0], row[3]), (score, bonus))
+            self.assertEqual(game.state(), state)
+
     def test_signed_tempo_is_outside_leaf_features(self):
         from hl.layout import EXTRA, PRIOR, SOURCE, W
         from tune.paired import leaf_terms

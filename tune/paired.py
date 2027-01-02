@@ -13,7 +13,7 @@ from hl.tensors import features
 from learn.model import engine, identity
 from tools.confirm600 import model_bytes
 from tune.pooled import archives, training_shards
-from tune.recipes import S156, V15, read
+from tune.recipes import S156, V15, V17, V18, read
 from tune.relations import COMBINED, MATERIAL, TACTICAL, columns
 
 PROFILES = {
@@ -36,7 +36,6 @@ def stable_leaf(search, base, game, move):
 
 def leaf_terms(search, base, game, move):
     """Also expose the root-relative tempo, absent from the raw features."""
-    tempo = base[V15] if len(base) > V15 else 0
     search.clear()
     result = search.run(game, nodes=16000, depth=DEPTH, force=move)
     score, pv, exact = result["lines"][0]
@@ -45,6 +44,12 @@ def leaf_terms(search, base, game, move):
     assert pv[0] == move
     for m in pv:
         game.push(m)
+    # Captures in the PV can cross the threshold, even on the final qply.
+    tempo = base[V15] if len(base) > V15 else 0
+    if len(base) >= V18:
+        threshold, discount = base[V17:V18]
+        if threshold and game.captures()[4] <= threshold:
+            tempo -= discount
     sign = -1 if len(pv) % 2 else 1
     row = None
     if (
