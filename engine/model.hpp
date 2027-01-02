@@ -112,6 +112,8 @@ constexpr int wing_bins = 2 * 4 * 2, v15size = v14size + wing_bins;
 constexpr int v16size = v15size + 1;
 // v17: negative feedback for replies in the continuation history.
 constexpr int v17size = v16size + 1;
+// v18: discount the search tempo at or below a total attacking piece count.
+constexpr int v18size = v17size + 2;
 std::array<int, 2> balance_indices(const Position &);
 struct QuietMap {
   std::array<uint8_t, 90> friends, enemy;
@@ -143,6 +145,7 @@ struct Model {
   std::array<int, wing_bins> wing{};
   bool use_wing = false;
   int tempo = 0, continuation_rate = 0;
+  int tempo_threshold = 0, tempo_discount = 0;
   bool safety_order = false, contact_order = false;
   int active = 0;
   bool directional = false;

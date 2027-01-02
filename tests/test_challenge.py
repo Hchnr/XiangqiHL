@@ -14,6 +14,7 @@ from tune.openings import (
     CAPTURES_SHA,
     COMBINED_SHA,
     CONTINUATION_SHA,
+    ENDTEMPO_SHA,
     EXPOSURE_SHA,
     FOLLOWUP_SHA,
     FRONTIER_SHA,
@@ -116,6 +117,7 @@ class Challenge(unittest.TestCase):
             (287, 16, "exposure", EXPOSURE_SHA, "S259", 16),
             (295, 16, "qreply", QREPLY_SHA, "S259", 16),
             (301, 16, "qtempo", QTEMPO_SHA, "S259", 16),
+            (309, 18, "endtempo", ENDTEMPO_SHA, "S259", 16),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.

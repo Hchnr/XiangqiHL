@@ -18,6 +18,7 @@ from tune.recipes import (
     CAPTURES,
     COMBINED,
     CONTEXT,
+    ENDTEMPO,
     EXPOSURE,
     FORCING,
     FORKS,
@@ -44,7 +45,7 @@ from tune.recipes import (
     SCOUT,
     TEMPO,
     V16,
-    V17,
+    V18,
     WINDOW,
     WING,
     frontier_variants,
@@ -53,6 +54,19 @@ from tune.recipes import (
 
 
 class Frontier(unittest.TestCase):
+    def test_sparse_tempo(self):
+        base, models = screen.SERIES["endtempo"].models()
+        parent = read("models/dev595/s259.txt", S259, V16)
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(retest.slate("endtempo"), (ENDTEMPO, (0,)))
+        self.assertEqual(list(models), [309, 310])
+        for slot, suffix in ((309, [0, 6, 8]), (310, [0, 6, 4])):
+            self.assertEqual(models[slot][1], parent + suffix)
+            self.assertEqual(screen.parent_sha(slot), S259)
+            self.assertEqual(screen.primary(slot, base), parent)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [308, 309], False)
+
     def test_deeper_tempo_grid(self):
         base, models = screen.SERIES["qtempo"].models()
         parent = read("models/dev595/s259.txt", S259, V16)
@@ -171,14 +185,14 @@ class Frontier(unittest.TestCase):
             screen.run(None, None, [269, 270], False)
 
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v17 is a no-op. Reject such duplicates.
+        # Padding older model formats to v18 is a no-op. Reject such duplicates.
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                self.assertLessEqual(len(v), V17)
-                key = identity(v + [0] * (V17 - len(v)))
+                self.assertLessEqual(len(v), V18)
+                key = identity(v + [0] * (V18 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
         final_slot = max(s.slots.stop for s in screen.SERIES.values())

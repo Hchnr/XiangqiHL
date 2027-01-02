@@ -24,6 +24,7 @@ from tune.recipes import (
     V15,
     V16,
     V17,
+    V18,
     parent_sha,
     read,
 )
@@ -52,6 +53,7 @@ VERSIONS = {
     V15: "XiangqiHL HL v0.0.15",
     V16: "XiangqiHL HL v0.0.16",
     V17: "XiangqiHL HL v0.0.17",
+    V18: "XiangqiHL HL v0.0.18",
 }
 
 

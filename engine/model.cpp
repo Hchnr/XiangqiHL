@@ -611,7 +611,7 @@ void Model::set(const std::vector<int> &v) {
       v.size() != v7size && v.size() != v8size && v.size() != v9size &&
       v.size() != v10size && v.size() != v11size && v.size() != v12size &&
       v.size() != v13size && v.size() != v14size && v.size() != v15size &&
-      v.size() != v16size && v.size() != v17size)
+      v.size() != v16size && v.size() != v17size && v.size() != v18size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -658,12 +658,23 @@ void Model::set(const std::vector<int> &v) {
     throw std::invalid_argument("tempo");
   if (v.size() >= v17size && (v[v16size] < 0 || v[v16size] > 64))
     throw std::invalid_argument("continuation rate");
+  if (v.size() >= v18size) {
+    // Each side starts with two rooks, horses and cannons plus five pawns.
+    const int threshold = v[v17size], discount = v[v17size + 1];
+    if ((threshold || discount) &&
+        (threshold < 1 || threshold > 22 || discount < 1 || discount > v[v15size]))
+      throw std::invalid_argument("tempo discount");
+  }
   *this = Model{};
   enabled = true;
   if (v.size() >= v16size)
     tempo = v[v15size];
   if (v.size() >= v17size)
     continuation_rate = v[v16size];
+  if (v.size() >= v18size) {
+    tempo_threshold = v[v17size];
+    tempo_discount = v[v17size + 1];
+  }
   root_pvs = v.size() >= v11size && v[v10size];
   if (v.size() >= v12size) {
     std::copy_n(v.begin() + v11size, scale_bins, scale.begin());

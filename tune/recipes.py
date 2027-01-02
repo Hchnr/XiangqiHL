@@ -44,7 +44,8 @@ QFILTER = range(279, 287)
 EXPOSURE = range(287, 295)
 QREPLY = range(295, 301)
 QTEMPO = range(301, 309)
-S259_SLOTS = range(CAPTURES.start, QTEMPO.stop)
+ENDTEMPO = range(309, 311)
+S259_SLOTS = range(CAPTURES.start, ENDTEMPO.stop)
 S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -52,6 +53,7 @@ V11 = SIZE + 8 + 588 + 225 + 1
 V15 = V11 + 75 + 175 + 2 + 16
 V16 = V15 + 1
 V17 = V16 + 1
+V18 = V17 + 2
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -895,3 +897,13 @@ def qtempo_variants():
             v[V15] = tempo
             trials.append((f"S259 tempo={tempo} qdepth={depth}", v))
     return base, dict(zip(QTEMPO, trials, strict=True))
+
+
+def endtempo_variants():
+    """S309–310 use less tempo with at most six attacking pieces left."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(ENDTEMPO.start, base)
+    return base, {
+        slot: (f"S259 threshold=6 discount={discount}", parent + [0, 6, discount])
+        for slot, discount in zip(ENDTEMPO, (8, 4), strict=True)
+    }

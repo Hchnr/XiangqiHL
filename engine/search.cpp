@@ -232,7 +232,9 @@ int Search::static_eval(const Position &p) {
   }
   // The cache key omits the side to move. Apply tempo after changing sides.
   const int score = p.turn == Red ? slot.red : -slot.red;
-  return std::clamp(score + model.tempo, -27000, 27000);
+  const int tempo = model.tempo -
+                    (p.attackers <= model.tempo_threshold ? model.tempo_discount : 0);
+  return std::clamp(score + tempo, -27000, 27000);
 }
 void Search::visit(bool q) {
   if ((opt.nodes && stats.nodes >= opt.nodes) ||

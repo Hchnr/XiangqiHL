@@ -1,4 +1,4 @@
-"""The v16 tempo term belongs to search, outside the placement cache."""
+"""Search tempo and its v18 discount stay outside the placement cache."""
 
 import tempfile
 import unittest
@@ -10,7 +10,7 @@ from arena.uci import UCI
 from hl.layout import SIZE, V4, W
 from learn.model import O, engine
 from tests.vectors import A
-from tune.recipes import S225, read
+from tune.recipes import S225, S259, V16, V18, read
 
 PARENT = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)
 V15 = PARENT + [0] * (75 + 175 + 2 + 16)
@@ -26,8 +26,9 @@ class Tempo(unittest.TestCase):
             ("5k3/9/9/6n2/9/9/9/9/9/R2K5 w", "a0a1"),
             ("5k3/7n1/9/9/9/9/9/9/R8/3K5 b", "h8g6"),
         ]
-        for bonus in (-64, 10, 64):
-            model = V15 + [bonus]
+        cases = (([-64], -64), ([10], 10), ([64], 64), ([24, 8, 2, 9], 15))
+        for suffix, bonus in cases:
+            model = V15 + suffix
             for order in (roots, roots[::-1]):
                 search = engine(model)
                 raw = []
@@ -40,6 +41,41 @@ class Tempo(unittest.TestCase):
                     self.assertEqual(r["lines"], [(-score - bonus, [move], True)])
                     raw.append((g.fen().split()[0], score))
                 self.assertEqual(raw[0], (raw[1][0], -raw[1][1]))
+
+    def test_discount_after_a_capture(self):
+        # At the start both players have 22 attackers in total. Taking the
+        # horse on b9 crosses the threshold for the first time.
+        game = xq.Game()
+        search = engine(FLAT + [24, 0, 21, 9])
+        for move, bonus in (("a3a4", 24), ("b2b9", 15), ("b2b9", 15), ("a3a4", 24)):
+            r = search.run(game, depth=1, force=move, qsearch=False)
+            self.assertEqual(r["lines"], [(-bonus, [move], True)])
+        # Far below the threshold, still apply the discount only once.
+        sparse = xq.Game("3ak4/9/9/9/6R2/4P4/9/9/9/4K4 w")
+        self.assertEqual(sparse.captures()[4], 2)  # rook and pawn, no advisor
+        self.assertEqual(search.run(sparse, depth=1, force="g5g6")["lines"][0][0], -15)
+        mate = search.run(xq.Game(A), depth=1, force="a4e4")
+        self.assertEqual(mate["lines"][0][0], 29999)
+
+    def test_discount_bounds_padding_and_reset(self):
+        base = read("models/dev595/s259.txt", S259, V16)
+        trial = engine(base + [8, 1, 24])
+        for pair in ([-1, 1], [23, 1], [0, 1], [1, 0], [1, -1], [1, 25]):
+            with self.assertRaisesRegex(ValueError, "tempo discount"):
+                trial.configure(base + [8] + pair)
+        for suffix in ([8, 1], [8, 1, 24, 0], [65, 1, 24]):
+            with self.assertRaises(ValueError):
+                trial.configure(base + suffix)
+        game = xq.Game()
+        no_tempo = engine(base[:-1] + [0, 8]).run(game, nodes=4000)
+        for v in (base, base + [8], V15 + [-64, 0]):
+            expected = engine(v).run(game, nodes=4000)
+            trial.configure(base + [8, 22, 24])
+            self.assertEqual(trial.run(game, nodes=4000), no_tempo)
+            trial.configure(v)
+            self.assertEqual(trial.run(game, nodes=4000), expected)
+            padded = v + [0] * (V18 - len(v))
+            self.assertEqual(engine(padded).run(game, nodes=4000), expected)
 
     def test_leaf_parity_and_terminal_priority(self):
         for bonus in (-23, 11):
@@ -97,13 +133,20 @@ class Tempo(unittest.TestCase):
                 self.assertEqual(engine(padded).run(g, nodes=2048), expected)
 
     def test_uci_version_and_hash_resize(self):
+        from tune.challenge import VERSIONS
+
         exe = Path(xq.__file__).with_name("b0")
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "model.txt"
-            for v, version, score in ((FLAT, 15, 0), (FLAT + [12], 16, -12)):
+            for v, version, score in (
+                (FLAT, 15, 0),
+                (FLAT + [12], 16, -12),
+                (FLAT + [24, 8, 22, 9], 18, -15),
+            ):
                 path.write_text(" ".join(map(str, v)) + "\n")
                 with UCI([exe, "--model", path]) as u:
                     self.assertEqual(u.name, f"XiangqiHL HL v0.0.{version}")
+                    self.assertEqual(u.name, VERSIONS[len(v)])
                     u.configure(Hash=2, QSearch=False)
                     u.new_game()
                     u._send("position startpos")
