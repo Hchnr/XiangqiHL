@@ -348,6 +348,10 @@ RELABEL_EXCLUDED = {
     337534244,
 }
 
+# The two S221–228 retest blocks were both used. Reserve a fresh
+# post-selection comparison with R595 on a separate seed range.
+DIRECT225_SHA = "176c5e05a4260b4b142b80e6bac353a80c020b029851cd46d8335558ba4c9937"
+
 POOLS = {
     "context": (CONTEXT_START, CONTEXT_SIZES, CONTEXT_EXCLUDED, CONTEXT_SHA),
     "refinements": (START, SIZES, EXCLUDED, SHA),
@@ -370,6 +374,7 @@ POOLS = {
     "retreat": (RETREAT_START, RETREAT_SIZES, RETREAT_EXCLUDED, RETREAT_SHA),
     "wing": (WING_START, WING_SIZES, WING_EXCLUDED, WING_SHA),
     "relabel": (RELABEL_START, RELABEL_SIZES, RELABEL_EXCLUDED, RELABEL_SHA),
+    "direct225": (347532001, {"retest": 256}, {347532224, 347532278}, DIRECT225_SHA),
 }
 
 
