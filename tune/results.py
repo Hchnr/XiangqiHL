@@ -57,7 +57,7 @@ def results(path):
             lo, lower, hi = resample(values, pieces, (0.025, 0.05, 0.975))
             report.update(lower95=lower, ci95=[lo, hi])
     if external:
-        chain = ("R595", "S46", "S70", "S156", "S225", "S244")[: len(external)]
+        chain = ("R595", "S46", "S70", "S156", "S225", "S244", "S259")[: len(external)]
         if len(chain) < 2 or set(external) != set(chain):
             raise ValueError("unpaired external results")
         for i, player in enumerate(chain[1:], 1):
