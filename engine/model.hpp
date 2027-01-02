@@ -6,6 +6,7 @@ namespace xq {
 // Flat integer format. The first 350 bins are side-relative, file-mirrored
 // piece/square bonuses, shared with the quiet-move prior.
 constexpr int squares = 350, features = 377;
+constexpr int order_limit = 6000;
 enum Option {
   QDepth,
   PVS,

@@ -191,6 +191,7 @@ Search::Search(int mib) {
   table.resize((mib * 1024 * 1024) / sizeof(Entry));
 }
 void Search::clear() {
+  quiet_prior.fill(0);
   std::fill(eval_cache.begin(), eval_cache.end(), Cached{});
   history = {};
   take_history = {};
@@ -199,6 +200,26 @@ void Search::clear() {
   killers.fill({-1, -1});
   counters.fill({-1, -1});
   std::fill(table.begin(), table.end(), Entry{});
+}
+int Search::quiet_order(const Position &p, Move m) {
+  static constexpr auto offsets = [] {
+    std::array<int, 128> result{};
+    for (int i = 0; i < 7; ++i) {
+      const char c = "RNCPABK"[i];
+      result[c] = result[c + 32] = move_pairs * i;
+    }
+    return result;
+  }();
+  const unsigned char c = p.piece[m.from];
+  const int index = 90 * m.from + m.to;
+  // Rotating both squares preserves relative rank, mirrored file and direction.
+  auto &slot = quiet_prior[offsets[c] + (c >= 'a' ? move_pairs - 1 - index : index)];
+  // Encode the clamped score as a positive integer. Zero means no cached value.
+  constexpr int bias = order_limit + 1;
+  static_assert(order_limit + bias <= std::numeric_limits<int16_t>::max());
+  if (!slot)
+    slot = int16_t(model.order(p, m) + bias);
+  return slot - bias;
 }
 int Search::static_eval(const Position &p) {
   if (!model.enabled)
@@ -440,7 +461,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
         if (f[KExchange] && m.to == prev)
           merit += 24000;
       } else {
-        merit = model.order(p, m);
+        merit = quiet_order(p, m);
         if (model.safety_order) {
           auto [from, to] = map.safety(p, m);
           merit += model.context[from] + model.context[to];
