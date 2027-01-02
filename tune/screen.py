@@ -52,6 +52,8 @@ from tune.openings import (
     SCOUT_SIZES,
     SHA,
     SIZES,
+    TEMPO_SHA,
+    TEMPO_SIZES,
     WINDOW_SHA,
     WINDOW_SIZES,
     WING_SHA,
@@ -76,6 +78,7 @@ from tune.recipes import (
     RETREAT,
     SCALE,
     SCOUT,
+    TEMPO,
     WINDOW,
     WING,
     balance_variants,
@@ -96,6 +99,7 @@ from tune.recipes import (
     retreat_variants,
     scale_variants,
     scout_variants,
+    tempo_variants,
     variants,
     window_variants,
     wing_variants,
@@ -130,6 +134,7 @@ SERIES = {
     "wing": Series(WING, WING_SHA, WING_SIZES, wing_variants),
     "relabel": Series(RELABEL, RELABEL_SHA, RELABEL_SIZES, relabel_variants),
     "residual": Series(RESIDUAL, RESIDUAL_SHA, RESIDUAL_SIZES, residual_variants),
+    "tempo": Series(TEMPO, TEMPO_SHA, TEMPO_SIZES, tempo_variants),
 }
 
 
