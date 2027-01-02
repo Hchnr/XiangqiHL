@@ -102,6 +102,47 @@ class Relabel(unittest.TestCase):
         self.assertEqual((stats["mean"], stats["net90"]), (22, 0))
         self.assertEqual((stats["worst_mean"], stats["best_mean"]), (-18, 62))
 
+    def test_baseline_changes_comparisons_only(self):
+        from multiprocessing.dummy import Pool
+        from tune.recipes import tempo_variants
+        from tune.relabel import evaluate, reference_model
+
+        trials = tempo_variants()[1]
+        models = {
+            "S225": reference_model("S225"),
+            "S243": trials[243][1],
+            "S244": trials[244][1],
+        }
+        # On the second root the deep scorer's own move is unresolved.
+        # The two other moves can still be compared to one another.
+        rows = [
+            (["a", "b", "b"], {"a": 15, "b": 30}),
+            (["a", "b", "c"], {"a": None, "b": 50, "c": -50}),
+            (["a", "a", "b"], {"a": 10, "b": None}),
+            (["a", "a", "a"], {}),
+        ]
+        with (
+            Pool(1) as pool,
+            patch("tune.relabel._validate_block", return_value=rows) as run,
+        ):
+            args = (pool, models, [[] for _ in rows])
+            with self.assertRaisesRegex(ValueError, "missing baseline"):
+                evaluate(*args, reference="S225", baseline="absent")
+            run.assert_not_called()
+            original = evaluate(*args, reference="S225")
+            self.assertNotIn("baseline", original)
+            self.assertEqual(original, evaluate(*args, reference="S225", baseline="S225"))
+            report = evaluate(*args, reference="S225", baseline="S244")
+            self.assertEqual(run.call_count, 3)
+            self.assertEqual(run.call_args_list, [run.call_args] * 3)
+        self.assertEqual((report["reference"], report["baseline"]), ("S225", "S244"))
+        self.assertEqual((report["reference_moves"], report["incomplete_moves"]), (7, 2))
+        self.assertEqual(report["models"]["S244"]["changed"], 0)
+        self.assertEqual(report["models"]["S225"]["incomplete"], 2)
+        r = report["models"]["S243"]
+        self.assertEqual((r["changed"], r["incomplete"], r["net90"]), (2, 1, 1))
+        self.assertEqual((r["mean"], r["worst_mean"], r["best_mean"]), (25, -25, 75))
+
     def test_fit_freezes_material_and_is_antisymmetric(self):
         import numpy as np
         from hl.layout import W
