@@ -123,6 +123,20 @@ int verify_exchange(const Position &p) {
   if (marked != expected_targets)
     throw std::logic_error("threat map mismatch");
   auto moves = p.legal(p.turn);
+  // The legal generator gives an independent reference, including the
+  // first source square when several equally cheap attackers are legal.
+  std::array<Move, 90> sources;
+  sources.fill({-1, -1});
+  for (auto m : moves) {
+    auto &best = sources[m.to];
+    if (p.piece[m.to] &&
+        (best.from < 0 || value(p.piece[m.from]) < value(p.piece[best.from])))
+      best = m;
+  }
+  for (int to = 0; to < 90; ++to)
+    if (sources[to] != least_attacker(p, to))
+      throw std::logic_error("recapture source mismatch at " +
+                             std::to_string(to));
   for (auto m : moves) {
     auto next = p.after(m);
     int victim = value(p.piece[m.to]);
