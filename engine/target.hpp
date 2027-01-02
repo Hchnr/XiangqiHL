@@ -1,17 +1,78 @@
 #pragma once
 #include "game.hpp"
+
+namespace xq {
+namespace recapture {
+// A square outside the board means no horse leg or elephant eye to test.
+constexpr uint8_t unblocked = 90;
+struct Source {
+  char piece;
+  uint8_t from, block;
+};
+struct List {
+  // Home half: 1 pawn + 4 advisors + 4 elephants + 8 horses.
+  // Across the river only the 3 pawn and 8 horse origins are possible.
+  std::array<Source, 17> entries{};
+  int count = 0;
+};
+
+inline constexpr auto sources = [] {
+  std::array<std::array<List, 90>, 2> out{};
+  // Static exchange values: pawn 100, advisor and elephant 200, horse
+  // 400. Within each price scan in board order, including both defenders
+  // together. All remaining attackers cost at least a cannon (450).
+  enum Group { Pawn, Defenders, Horse };
+  for (Side side : {Red, Black})
+    for (int to = 0; to < 90; ++to) {
+      auto &row = out[side][to];
+      const int x = to % 9, y = to / 9;
+      const int rank = side == Red ? y : 9 - y;
+      const bool palace = rank <= 2 && x >= 3 && x <= 5;
+      for (Group group : {Pawn, Defenders, Horse})
+        for (int dy = -2; dy <= 2; ++dy)
+          for (int dx = -2; dx <= 2; ++dx) {
+            if (x + dx < 0 || x + dx >= 9 || y + dy < 0 || y + dy >= 10)
+              continue;
+            const int from = to + 9 * dy + dx;
+            auto add = [&](char piece, int block = unblocked) {
+              row.entries[row.count++] = {
+                  char(side == Red ? piece : piece + 32), uint8_t(from),
+                  uint8_t(block)};
+            };
+            const int d = dx * dx + dy * dy;
+            if (group == Pawn && d == 1 &&
+                (dy == (side == Red ? -1 : 1) || (!dy && rank >= 5)))
+              add('P');
+            if (group == Defenders && palace && d == 2)
+              add('A');
+            if (group == Defenders && rank <= 4 && d == 8)
+              add('B', (from + to) / 2);
+            if (group == Horse && d == 5)
+              add('N', from - dx / 2 - 9 * (dy / 2));
+          }
+    }
+  return out;
+}();
+} // namespace recapture
+
 // Generate attackers to one occupied square for static exchange analysis.
 // The caller supplies the same valuation as the full capture generator.
-namespace xq {
 template <class Cost>
 Move targeted_recapture(const Position &p, int to, Cost cost) {
   Move best{-1, -1};
   const auto &b = p.piece;
   if (!b[to] || (b[to] | 32) == 'k' || (b[to] >= 'a') == (p.turn == Black))
     return best;
+  const auto &row = recapture::sources[p.turn][to];
+  for (int i = 0; i < row.count; ++i) {
+    auto [piece, from, block] = row.entries[i];
+    if (b[from] == piece && (block == recapture::unblocked || !b[block]) &&
+        !p.attacked_after({from, to}, p.turn))
+      return {from, to};
+  }
+
   int price = 0;
   int x = to % 9, y = to / 9;
-  auto on = [](int f, int r) { return f >= 0 && f < 9 && r >= 0 && r < 10; };
   auto own = [&](int a, char type) {
     return b[a] == (p.turn == Red ? type : type + 32);
   };
@@ -26,39 +87,7 @@ Move targeted_recapture(const Position &p, int to, Cost cost) {
     }
   };
   int rank = p.turn == Red ? y : 9 - y;
-  int step = p.turn == Red ? 1 : -1;
-  if (rank > 0 && own(to - 9 * step, 'P'))
-    offer(to - 9 * step);
-  if (rank >= 5) {
-    if (x > 0 && own(to - 1, 'P'))
-      offer(to - 1);
-    if (x < 8 && own(to + 1, 'P'))
-      offer(to + 1);
-  }
-  if (best.from >= 0)
-    return best;
   bool palace = rank <= 2 && x >= 3 && x <= 5;
-  for (int a : {-1, 1})
-    for (int d : {-1, 1}) {
-      if (palace && on(x + a, y + d) && own(to + a + 9 * d, 'A'))
-        offer(to + a + 9 * d);
-      if (rank <= 4 && on(x + 2 * a, y + 2 * d) && !b[to + a + 9 * d] &&
-          own(to + 2 * a + 18 * d, 'B'))
-        offer(to + 2 * a + 18 * d);
-    }
-  if (best.from >= 0)
-    return best;
-  constexpr int horse[][2] = {{1, 2},   {2, 1},   {2, -1}, {1, -2},
-                              {-1, -2}, {-2, -1}, {-2, 1}, {-1, 2}};
-  for (const auto &[a, d] : horse) {
-    if (!on(x + a, y + d))
-      continue;
-    int src = to + a + 9 * d;
-    if (own(src, 'N') && !b[src - a / 2 - 9 * (d / 2)])
-      offer(src);
-  }
-  if (best.from >= 0)
-    return best;
   p.rays(to, [&](int a, int b, int space, int) {
     if (a >= 0 && (own(a, 'R') || (palace && !space && own(a, 'K'))))
       offer(a);

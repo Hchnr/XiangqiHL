@@ -25,6 +25,29 @@ class Methods(unittest.TestCase):
                 game = xq.Game(fen)
                 self.assertEqual(xq.verify_exchange(game), len(game.legal()))
 
+    def test_recapture_sources(self):
+        # verify_exchange compares the chosen source with the first cheapest
+        # legal capture, even when a different source gives the same gain.
+        for fen, target, sources in (
+            ("4k4/9/9/9/9/4p4/9/3N1N3/9/3K5 w", "e4", "d2 f2"),
+            # The first horse is blocked, then pinned to its general.
+            ("4k4/9/9/9/9/4p4/3R5/3N1N3/9/3K5 w", "e4", "f2"),
+            ("4k4/3r5/9/9/9/4p4/9/3N1N3/9/3K5 w", "e4", "f2"),
+            ("4k4/9/9/9/9/9/9/4r4/9/2BK2B2 w", "e2", "c0 g0"),
+            ("4k4/9/9/9/9/9/9/4r4/3R5/2BK2B2 w", "e2", "g0"),
+            # Either advisor or the general can take the checking pawn.
+            ("5k3/9/9/9/9/9/9/9/4p4/3AKA3 w", "e1", "d0 e0 f0"),
+            # Two sideways pawn captures and one forward outrank the horse.
+            ("4k4/9/9/9/4p4/3pPp3/6n2/9/9/3K5 b", "e4", "g3 d4 f4 e5"),
+        ):
+            with self.subTest(fen=fen):
+                game = xq.Game(fen)
+                moves = game.legal()
+                self.assertEqual(
+                    [m[:2] for m in moves if m[2:] == target], sources.split()
+                )
+                self.assertEqual(xq.verify_exchange(game), len(moves))
+
     def test_escape_targets_respect_pins(self):
         from arena.referee import State, legal
 
