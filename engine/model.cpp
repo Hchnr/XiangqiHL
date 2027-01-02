@@ -273,11 +273,23 @@ void material_rows(const Material &material, Add add) {
     material_rows<deployed, t + 1>(material, add);
 }
 
+// Count each side's geometric attacks before comparing the full counts.
+// The fourth feature (a cheaper attacker) depends on the target's type.
+constexpr auto control_flags = [] {
+  std::array<std::array<uint8_t, 17>, 17> flags{};
+  for (int own = 0; own <= 16; ++own)
+    for (int opp = 0; opp <= 16; ++opp)
+      flags[own][opp] = (own > 0) | ((!own && opp) << 1) |
+                        ((opp > own) << 2) | ((own >= 2) << 4) |
+                        ((opp >= 2) << 5);
+  return flags;
+}();
+
 // Red-centric signed features. Only construct the dependency groups with
 // nonzero weights when evaluating a deployed model.
-template <bool deployed, class Add>
+template <bool deployed, class Add, class Support>
 void relations_for(const Position &p, const Material &material, int mask,
-                   bool mobility, Add add) {
+                   bool mobility, Add add, Support support) {
   const auto &b = p.piece;
   const auto &[counts, major, list, n, targets, end] = material;
   int next = 0;
@@ -363,12 +375,17 @@ void relations_for(const Position &p, const Material &material, int mask,
       const auto &piece = list[k];
       int i = piece.square, u = piece.side, t = piece.type, sgn = u ? -1 : 1;
       int own = ctrl[u][i], opp = ctrl[1 - u][i];
-      add(546 + t, sgn * (own > 0));
-      add(553 + t, sgn * (!own && opp));
-      add(560 + t, sgn * (opp > own));
-      add(567 + t, sgn * (cheapest[1 - u][i] < cost[t]));
-      add(574 + t, sgn * (own >= 2));
-      add(581 + t, sgn * (opp >= 2));
+      bool cheaper = cheapest[1 - u][i] < cost[t];
+      if constexpr (deployed) {
+        support(t, control_flags[own][opp] | (cheaper << 3), sgn);
+      } else {
+        add(546 + t, sgn * (own > 0));
+        add(553 + t, sgn * (!own && opp));
+        add(560 + t, sgn * (opp > own));
+        add(567 + t, sgn * cheaper);
+        add(574 + t, sgn * (own >= 2));
+        add(581 + t, sgn * (opp >= 2));
+      }
     }
 }
 } // namespace
@@ -454,7 +471,8 @@ std::array<int, relations> describe(const Position &p) {
     int side = p.piece[i] >= 'a', t = kind(p.piece[i]);
     material.record(i, side, t, piece_bin(t, side ? 9 - r : r, f));
   });
-  relations_for<false>(p, material, 15, false, [&](int i, int a) { x[i] += a; });
+  relations_for<false>(p, material, 15, false, [&](int i, int a) { x[i] += a; },
+                       nullptr);
   return x;
 }
 int direction(char c, Move m) {
@@ -491,8 +509,10 @@ int Model::score(const Position &p) const {
   if (active) {
     // With geometric control enabled, hit() also scores the tactical terms.
     terms<true>(p, material, opt[Mobility], opt[Tactical] && !(active & 4), add);
-    relations_for<true>(p, material, active, opt[Mobility],
-                        [&](int k, int x) { sum += interaction[k] * x; });
+    relations_for<true>(
+        p, material, active, opt[Mobility],
+        [&](int k, int x) { sum += interaction[k] * x; },
+        [&](int t, int flags, int sign) { sum += sign * control_scores[t][flags]; });
   } else
     terms<false>(p, material, opt[Mobility], opt[Tactical], add);
   if (use_balance)
@@ -648,6 +668,13 @@ void Model::set(const std::vector<int> &v) {
   std::copy_n(v.begin(), Options, opt.begin());
   std::copy_n(v.begin() + Options, features, weights.begin());
   std::copy_n(v.begin() + Options + features, squares, policy.begin());
+  // Each subset adds its lowest set bit to a previously computed sum.
+  if (active & 4)
+    for (int t = 0; t < 7; ++t)
+      for (unsigned bits = 1; bits < 64; ++bits)
+        control_scores[t][bits] =
+            control_scores[t][bits & (bits - 1)] +
+            interaction[546 + 7 * std::countr_zero(bits) + t];
   // Rooks, horses and cannons use the same occupied targets for mobility
   // and control. Fold their five tactical bonuses into the control weights
   // only when the input model already requests that group.

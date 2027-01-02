@@ -141,6 +141,8 @@ struct Model {
   bool safety_order = false, contact_order = false;
   int active = 0;
   bool directional = false;
+  // Six support and threat flags, each worth at most 2,000 points.
+  std::array<std::array<int16_t, 64>, 7> control_scores{};
   void set(const std::vector<int> &);
   int score(const Position &) const;
   int order(const Position &, Move) const;
