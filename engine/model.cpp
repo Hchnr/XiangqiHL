@@ -31,6 +31,85 @@ constexpr int horse[][2] = {{1, 2},  {2, 1},  {-1, 2},  {2, -1},
                             {1, -2}, {-2, 1}, {-1, -2}, {-2, -1}};
 constexpr bool on(int f, int r) { return f >= 0 && f < 9 && r >= 0 && r < 10; }
 
+// Both feature passes use the distances to the opposing general.
+struct Distance {
+  uint8_t dx, dy;
+};
+constexpr auto distances = [] {
+  std::array<std::array<Distance, 90>, 90> table{};
+  for (int k = 0; k < 90; ++k)
+    for (int i = 0; i < 90; ++i) {
+      int x = i % 9 - k % 9, y = i / 9 - k / 9;
+      table[k][i] = {uint8_t(x < 0 ? -x : x), uint8_t(y < 0 ? -y : y)};
+    }
+  return table;
+}();
+
+// Keep the original traversal order. The intermediate square matters
+// only for a horse leg or an elephant eye. Check occupancy at evaluation.
+template <int N> struct Steps {
+  struct Target {
+    uint8_t to, block;
+  };
+  Target moves[N];
+  uint8_t count = 0;
+
+  constexpr void add(int i, int dx, int dy) {
+    if (on(i % 9 + dx, i / 9 + dy))
+      moves[count++] = {uint8_t(i + dx + 9 * dy),
+                        uint8_t(i + dx / 2 + 9 * (dy / 2))};
+  }
+};
+
+constexpr auto jumps = [] {
+  std::array<Steps<8>, 90> table{};
+  for (int i = 0; i < 90; ++i)
+    for (const auto &[dx, dy] : horse)
+      table[i].add(i, dx, dy);
+  return table;
+}();
+
+template <class Visit>
+void jump(const Position &p, int i, Visit visit) {
+  const auto &row = jumps[i];
+  for (int j = 0; j < row.count; ++j)
+    if (!p.piece[row.moves[j].block])
+      visit(row.moves[j].to);
+}
+
+// Pawns, advisors, elephants and generals (types 3–6) have at most
+// four destinations each, fixed by the side, palace and river.
+constexpr auto steps = [] {
+  std::array<std::array<std::array<Steps<4>, 90>, 4>, 2> table{};
+  for (int u = 0; u < 2; ++u)
+    for (int i = 0; i < 90; ++i) {
+      const int x = i % 9, y = i / 9;
+      const int step = u ? -1 : 1, adv = u ? 9 - y : y;
+      auto add = [&](int t, int dx, int dy) {
+        table[u][t - 3][i].add(i, dx, dy);
+      };
+      auto palace = [&](int dx, int dy) {
+        return adv + step * dy <= 2 && x + dx >= 3 && x + dx <= 5;
+      };
+      add(3, 0, step);
+      if (adv >= 5) {
+        add(3, 1, 0);
+        add(3, -1, 0);
+      }
+      for (int dx : {-1, 1})
+        for (int dy : {-1, 1}) {
+          if (palace(dx, dy))
+            add(4, dx, dy);
+          if (adv + step * dy * 2 <= 4)
+            add(5, dx * 2, dy * 2);
+        }
+      for (int j = 0; j < 4; ++j)
+        if (palace(files[j], ranks[j]))
+          add(6, files[j], ranks[j]);
+    }
+  return table;
+}();
+
 constexpr int piece_bin(int t, int y, int file) {
   return t * 50 + y * 5 + std::min(file, 8 - file);
 }
@@ -134,7 +213,8 @@ void terms(const Position &p, Material &material, bool mobility, bool tactical,
     add(index, sign);
     add(350 + t, sign);
     int enemy = p.king[1 - side];
-    int dist = std::abs(enemy % 9 - f) + std::abs(enemy / 9 - r);
+    const auto d = distances[enemy][i];
+    int dist = d.dx + d.dy;
     if (t <= 2)
       add(357 + t, sign * std::max(0, 7 - dist));
     if (t == 3 && y >= 5) {
@@ -165,9 +245,7 @@ void terms(const Position &p, Material &material, bool mobility, bool tactical,
         add(376, sign);
     };
     if (t == 1) {
-      for (auto const &[dx, dy] : horse)
-        if (on(f + dx, r + dy) && !b[i + dx / 2 + 9 * (dy / 2)])
-          attack(i + dx + 9 * dy);
+      jump(p, i, attack);
     } else {
       p.rays(i, [&](int a, int b, int space, int) {
         freedom += space;
@@ -202,15 +280,9 @@ constexpr int tier[] = {5, 3, 4, 1, 2, 2, 6};
 template <bool include_empty, class Visit>
 void control(const Position &p, int i, int t, Visit visit, int from = -1) {
   const auto &b = p.piece;
-  int x = i % 9, y = i / 9;
-  const int step = b[from < 0 ? i : from] >= 'a' ? -1 : 1;
-  const int adv = step == 1 ? y : 9 - y;
-  auto at = [&](int dx, int dy) {
-    if (on(x + dx, y + dy) && (include_empty || b[i + dx + 9 * dy]))
-      visit(i + dx + 9 * dy);
-  };
   if (t == 0 || t == 2) {
     if constexpr (include_empty) {
+      int x = i % 9, y = i / 9;
       for (int j = 0; j < 4; ++j) {
         int screens = t == 2;
         for (int f = x + files[j], r = y + ranks[j]; on(f, r);
@@ -233,30 +305,19 @@ void control(const Position &p, int i, int t, Visit visit, int from = -1) {
       });
     }
   } else if (t == 1) {
-    for (const auto &[dx, dy] : horse)
-      if (on(x + dx, y + dy) && !b[i + dx / 2 + 9 * (dy / 2)])
-        at(dx, dy);
-  } else if (t == 3) {
-    at(0, step);
-    if (adv >= 5) {
-      at(1, 0);
-      at(-1, 0);
-    }
-  } else if (t == 4 || t == 5) {
-    const int h = t == 4 ? 1 : 2;
-    for (int dx : {-h, h})
-      for (int dy : {-h, h}) {
-        if (!on(x + dx, y + dy))
-          continue;
-        if (t == 4 && adv + step * dy <= 2 && std::abs(x + dx - 4) <= 1)
-          at(dx, dy);
-        if (t == 5 && adv + step * dy <= 4 && !b[i + dx / 2 + 9 * (dy / 2)])
-          at(dx, dy);
-      }
+    jump(p, i, [&](int to) {
+      if (include_empty || b[to])
+        visit(to);
+    });
   } else {
-    for (int j = 0; j < 4; ++j)
-      if (adv + step * ranks[j] <= 2 && std::abs(x + files[j] - 4) <= 1)
-        at(files[j], ranks[j]);
+    // For a hypothetical quiet move the piece is still at its source.
+    const bool black = b[from < 0 ? i : from] >= 'a';
+    const auto &row = steps[black][t - 3][i];
+    for (int j = 0; j < row.count; ++j) {
+      auto [to, eye] = row.moves[j];
+      if ((include_empty || b[to]) && (t != 5 || !b[eye]))
+        visit(to);
+    }
   }
 }
 
@@ -308,8 +369,8 @@ void relations_for(const Position &p, const Material &material, int mask,
     int x = i % 9, y = i / 9, adv = u ? 9 - y : y, step = u ? -1 : 1;
     if ((mask & 1) && major <= 8)
       add(index, sgn);
-    const int enemy = p.king[v], dx = std::abs(x - enemy % 9),
-              dy = std::abs(y - enemy / 9);
+    const int enemy = p.king[v];
+    const auto [dx, dy] = distances[enemy][i];
     if (mask & 8) {
       add(497 + 7 * t + std::min(6, dx + dy), sgn);
       if (adv >= 5)
@@ -323,7 +384,7 @@ void relations_for(const Position &p, const Material &material, int mask,
           add(606 + std::min(4, adv - 3), sgn);
         if (adv >= 5 && adv < 9 && !b[i + 9 * step])
           add(611 + adv - 5, sgn);
-        if (adv >= 5 && adv < 9 && y == enemy / 9)
+        if (adv >= 5 && adv < 9 && !dy)
           add(615, sgn);
         if (adv >= 5 && !counts[v][0])
           add(616, sgn);
