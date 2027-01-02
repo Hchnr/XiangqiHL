@@ -56,6 +56,8 @@ from tune.openings import (
     QFILTER_SIZES,
     QREPLY_SHA,
     QREPLY_SIZES,
+    QTEMPO_SHA,
+    QTEMPO_SIZES,
     RELABEL_SHA,
     RELABEL_SIZES,
     RESIDUAL_SHA,
@@ -99,6 +101,7 @@ from tune.recipes import (
     QDEPTH,
     QFILTER,
     QREPLY,
+    QTEMPO,
     RELABEL,
     RESIDUAL,
     RETREAT,
@@ -129,6 +132,7 @@ from tune.recipes import (
     qdepth_variants,
     qfilter_variants,
     qreply_variants,
+    qtempo_variants,
     relabel_variants,
     residual_variants,
     retreat_variants,
@@ -184,6 +188,7 @@ SERIES = {
     "qfilter": Series(QFILTER, QFILTER_SHA, QFILTER_SIZES, qfilter_variants),
     "exposure": Series(EXPOSURE, EXPOSURE_SHA, EXPOSURE_SIZES, exposure_variants),
     "qreply": Series(QREPLY, QREPLY_SHA, QREPLY_SIZES, qreply_variants),
+    "qtempo": Series(QTEMPO, QTEMPO_SHA, QTEMPO_SIZES, qtempo_variants),
 }
 
 
