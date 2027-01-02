@@ -305,7 +305,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   int stand = quiet ? static_eval(p) : 0;
   bool stop_quiet =
       quiet && (!q || stand >= beta || d <= -(tuned ? o[QDepth] : 4));
-  // Test the incoming window before stand pat raises alpha. Modes 5–13
+  // Test the incoming window before stand pat raises alpha. Modes 5–16
   // each extend the all-window probe without resetting the capture depth.
   const bool probe_entry =
       probe == AllWindows || probe >= AfterOnlyEvasion ||
@@ -315,7 +315,9 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       quiet && !stop_quiet &&
       ((d == 0 && probe_entry) ||
        (d == -1 && (probe_after_evasion || probe == ExtraQply || extra_forks)));
-  const bool forks = probe_leaf && (probe == ForkChecks || extra_forks);
+  // Modes 14–16 keep the entry forks of mode 12. Only mode 13 adds
+  // another layer of quiet checks at depth -1.
+  const bool forks = probe_leaf && probe >= ForkChecks;
   const bool probe_stalemate =
       probe_leaf && probe == SparseStalemate && p.pieces <= 5;
   // A shallow null-window cutoff needs a legal witness for adjudication
@@ -547,10 +549,14 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   const bool probe_reply =
       checked && ((d == 0 && (probe == AfterAnyEvasion ||
                               (probe == AfterOnlyEvasion && unique))) ||
-                  (d == -1 && extra_forks));
-  // The evasion may not land on the attacked piece. Let the checking
-  // side switch targets once, subject to all other capture filters.
-  const bool after_check = extra_forks && d == -2 && probe_after_evasion;
+                  (d == -1 && (extra_forks || probe == SwitchAfterAnyEvasion ||
+                               probe == SwitchAfterKingEvasion ||
+                               (probe == SwitchAfterOnlyEvasion && unique))));
+  // The checking side may switch targets for one ply. After a king
+  // move no ordinary recapture can possibly land on the last destination.
+  const bool after_check =
+      d == -2 && probe_after_evasion &&
+      (probe != SwitchAfterKingEvasion || prev == p.king[1 - us]);
   for (auto m : moves) {
     const auto before = stats.nodes;
     const char victim = g.position().piece[m.to];
