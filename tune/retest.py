@@ -13,8 +13,8 @@ from bench.archive import digest, encoded
 from learn.duel import aggregate, game, score
 from learn.model import identity
 from tools.confirm600 import model_bytes, pieces_of, resample, write_once
-from tune.openings import DIRECT225_SHA, rebuild
-from tune.recipes import NEXT, PARENT, PROBES, S70, S156, S225, parent_sha, read
+from tune.openings import DIRECT225_SHA, DIRECT244_SHA, rebuild
+from tune.recipes import NEXT, PARENT, PROBES, S70, S156, S225, S244, parent_sha, read
 from tune.screen import (
     SERIES,
     jobs,
@@ -35,6 +35,8 @@ RESERVED = (80, 76, 72, 68)
 PROBE_BLOCKS = (0, 4, 8, 12)
 NODES = 4000
 COUNT = 256
+BASELINES = {70: S70, 156: S156, 225: S225, 244: S244}
+DIRECT_POOLS = {225: DIRECT225_SHA, 244: DIRECT244_SHA}
 
 
 def slate(group):
@@ -169,10 +171,10 @@ def run(root, slot, pool, *, block=None):
 
 def baseline(root, pool, *, slot=70):
     """Post-selection check against R595, outside the candidate ranking."""
-    if slot not in (70, 156, 225):
+    if slot not in BASELINES:
         raise ValueError("unknown baseline")
     pools, base, recipes = load_series(root, slot_series(slot))
-    sha = {70: S70, 156: S156, 225: S225}[slot]
+    sha = BASELINES[slot]
     v = read(f"models/dev595/s{slot}.txt", sha, len(recipes[slot][1]))
     if v != recipes[slot][1] or identity(base) != PARENT:
         raise ValueError("wrong baseline models")
@@ -187,10 +189,10 @@ def baseline(root, pool, *, slot=70):
             or str(slot) not in blocks
         ):
             raise ValueError("inconsistent selection")
-    if slot == 225:
-        # Both relabel retest blocks were needed during selection.
-        pools = json.loads(rebuild(pool, group="direct225"))
-        pool_id, first = DIRECT225_SHA, 0
+    if slot in DIRECT_POOLS:
+        # Candidate selection consumed both retest blocks in these series.
+        pools = json.loads(rebuild(pool, group=f"direct{slot}"))
+        pool_id, first = DIRECT_POOLS[slot], 0
     else:
         pool_id, first = pool_sha(slot), len(pools["retest"]) - COUNT
         if any(64 * b + COUNT > first for b in blocks.values()):
@@ -248,7 +250,7 @@ if __name__ == "__main__":
         raise RuntimeError("assertions required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    baselines = {"baseline": 70, "baseline156": 156, "baseline225": 225}
+    baselines = {"baseline" if i == 70 else f"baseline{i}": i for i in BASELINES}
     parser.add_argument("slot", choices=[*map(str, BLOCKS), *SERIES, *baselines])
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()

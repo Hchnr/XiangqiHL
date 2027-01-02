@@ -12,6 +12,7 @@ from learn.model import engine, identity
 from tune import challenge, retest, screen
 from tune.openings import (
     DIRECT225_SHA,
+    DIRECT244_SHA,
     FOLLOWUP_SHA,
     FOLLOWUP_SIZES,
     PROBE_SHA,
@@ -26,10 +27,12 @@ from tune.recipes import (
     S70,
     S156,
     S225,
+    S244,
     followup_variants,
     probe_variants,
     read,
     relabel_variants,
+    tempo_variants,
     window_variants,
 )
 
@@ -148,7 +151,13 @@ class Followups(unittest.TestCase):
             self.assertEqual(held, ops[512:])
 
     def test_relabel_direct_comparison_uses_fresh_pool(self):
-        base, candidates = relabel_variants()
+        self.check_direct(relabel_variants, 225, 222, S225, S156, DIRECT225_SHA)
+
+    def test_tempo_direct_comparison_uses_fresh_pool(self):
+        self.check_direct(tempo_variants, 244, 243, S244, S225, DIRECT244_SHA)
+
+    def check_direct(self, variants, slot, other, expected, parent, pool_id):
+        base, candidates = variants()
         ops = [{"family_id": f"new-{i}"} for i in range(256)]
         old = [{"family_id": str(i)} for i in range(512)]
         with tempfile.TemporaryDirectory() as tmp, patch.object(
@@ -158,22 +167,24 @@ class Followups(unittest.TestCase):
         ) as fresh, patch.object(retest, "run_block") as run:
             root = Path(tmp)
             selection = root / "refinements.json"
-            valid = dict(pools=screen.pool_sha(225), parent=S156, blocks={225: 0, 222: 4})
+            valid = dict(
+                pools=screen.pool_sha(slot), parent=parent, blocks={slot: 0, other: 4}
+            )
             for change in (
-                dict(pools=DIRECT225_SHA), dict(parent=S70), dict(blocks={222: 4})
+                dict(pools=pool_id), dict(parent=S70), dict(blocks={other: 4})
             ):
                 selection.write_bytes(encoded(valid | change))
                 with self.assertRaisesRegex(ValueError, "inconsistent selection"):
-                    retest.baseline(root, None, slot=225)
+                    retest.baseline(root, None, slot=slot)
             fresh.assert_not_called()
             run.assert_not_called()
             selection.write_bytes(encoded(valid))
-            retest.baseline(root, None, slot=225)
-            fresh.assert_called_once_with(None, group="direct225")
+            retest.baseline(root, None, slot=slot)
+            fresh.assert_called_once_with(None, group=f"direct{slot}")
             folder, cfg, held, model, opponent, _ = run.call_args.args
-            self.assertEqual(folder, root / "baseline225")
-            self.assertEqual((cfg["pools"], cfg["first"], cfg["nodes"]), (DIRECT225_SHA, 0, 4000))
-            self.assertEqual((identity(model), identity(opponent)), (S225, PARENT))
+            self.assertEqual(folder, root / f"baseline{slot}")
+            self.assertEqual((cfg["pools"], cfg["first"], cfg["nodes"]), (pool_id, 0, 4000))
+            self.assertEqual((identity(model), identity(opponent)), (expected, PARENT))
             self.assertEqual(held, ops)
 
     def test_models_and_screen(self):
