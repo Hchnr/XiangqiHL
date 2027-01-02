@@ -18,7 +18,7 @@ from learn.model import engine, identity
 from tools.confirm600 import model_bytes
 from tune.paired import leaf_terms, parent
 from tune.pooled import archives, training_shards
-from tune.recipes import S156, S225, S259, V11, V15, read
+from tune.recipes import S156, S225, S259, V11, V16, read
 from tune.relations import MATERIAL, TACTICAL, THREATS, columns
 
 ROOT, DEPTH, CAP = 4000, 7, 96000
@@ -41,7 +41,7 @@ def reference_model(reference):
     return read(
         f"models/dev595/{reference.lower()}.txt",
         REFERENCES[reference],
-        V15 + 1 if reference == "S259" else V11,
+        V16 if reference == "S259" else V11,
     )
 
 

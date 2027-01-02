@@ -121,7 +121,7 @@ class Wing(unittest.TestCase):
 
     def test_bounds_and_scout_compatibility(self):
         live = V14 + [2000, -2000] * 8
-        for v in (live[:-1], live + [0, 0], V14 + [-2001] + [0] * 15, live[:-1] + [2001]):
+        for v in (live[:-1], live + [0, 0, 0], V14 + [-2001] + [0] * 15, live[:-1] + [2001]):
             with self.assertRaises(ValueError):
                 engine(v)
         for bad in ([-1, 0], [4, 0], [0, -1], [0, 3]):
@@ -129,6 +129,8 @@ class Wing(unittest.TestCase):
                 engine(V14[:-2] + bad + [0] * 16)
         g = xq.Game()
         trial = engine(live)
+        # Zero tempo and continuation leave all v15 terms intact.
+        self.assertEqual(engine(live + [0, 0]).run(g, depth=4), trial.run(g, depth=4))
         for model in (PARENT, V14, V14[:-2] + [2, 0], V14[:-2] + [0, 2]):
             expected = engine(model).run(g, depth=4)
             padded = model + [0] * (len(live) - len(model))
