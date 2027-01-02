@@ -209,7 +209,9 @@ int Search::static_eval(const Position &p) {
     int s = model.score(p);
     slot.red = p.turn == Red ? s : -s;
   }
-  return p.turn == Red ? slot.red : -slot.red;
+  // The cache key omits the side to move. Apply tempo after changing sides.
+  const int score = p.turn == Red ? slot.red : -slot.red;
+  return std::clamp(score + model.tempo, -27000, 27000);
 }
 void Search::visit(bool q) {
   if ((opt.nodes && stats.nodes >= opt.nodes) ||
