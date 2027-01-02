@@ -20,6 +20,8 @@ from learn.run import save
 from tune.openings import (
     BALANCE_SHA,
     BALANCE_SIZES,
+    BONUS_SHA,
+    BONUS_SIZES,
     COMBINED_SHA,
     COMBINED_SIZES,
     CONTEXT_SHA,
@@ -61,6 +63,7 @@ from tune.openings import (
 )
 from tune.recipes import (
     BALANCE,
+    BONUS,
     COMBINED,
     CONTEXT,
     FOLLOWUPS,
@@ -82,6 +85,7 @@ from tune.recipes import (
     WINDOW,
     WING,
     balance_variants,
+    bonus_variants,
     combined_variants,
     context_variants,
     followup_variants,
@@ -135,6 +139,7 @@ SERIES = {
     "relabel": Series(RELABEL, RELABEL_SHA, RELABEL_SIZES, relabel_variants),
     "residual": Series(RESIDUAL, RESIDUAL_SHA, RESIDUAL_SIZES, residual_variants),
     "tempo": Series(TEMPO, TEMPO_SHA, TEMPO_SIZES, tempo_variants),
+    "bonus": Series(BONUS, BONUS_SHA, BONUS_SIZES, bonus_variants),
 }
 
 

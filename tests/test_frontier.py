@@ -13,6 +13,7 @@ from tune import retest, screen
 from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
 from tune.recipes import (
     BALANCE,
+    BONUS,
     COMBINED,
     CONTEXT,
     FORCING,
@@ -28,6 +29,7 @@ from tune.recipes import (
     S70,
     S156,
     S225,
+    S244,
     SCALE,
     SCOUT,
     TEMPO,
@@ -112,6 +114,24 @@ class Frontier(unittest.TestCase):
             self.assertEqual(screen.parent_sha(i), S225)
         with self.assertRaisesRegex(ValueError, "mixed opening pools"):
             screen.run(None, None, [236, 237], False)
+
+    def test_larger_tempo_candidates(self):
+        spec = screen.SERIES["bonus"]
+        base, models = spec.models()
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(list(models), list(range(245, 253)))
+        self.assertEqual(retest.slate("bonus"), (BONUS, (0, 4)))
+        self.assertNotEqual(spec.sha, screen.pool_sha(244))
+        parent = read("models/dev595/s244.txt", S244, V15 + 1)
+        self.assertEqual(parent, screen.tempo_variants()[1][244][1])
+        for i, bonus in enumerate((18, 20, 22, 24, 28, 32, 40, 48), 245):
+            label, v = models[i]
+            self.assertEqual(label, f"S244 tempo={bonus}")
+            self.assertEqual(v, parent[:-1] + [bonus])
+            self.assertEqual(screen.primary(i, base), parent)
+            self.assertEqual(screen.parent_sha(i), S244)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [244, 245], False)
 
     def test_frozen_relabel_winner(self):
         saved = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)

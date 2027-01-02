@@ -10,6 +10,7 @@ S46 = "2f6007f3db03bfdd4bde0cb9a98d429ca29d9c2eb0803ffcd902d5c4f686fa80"
 S70 = "1ec746a121d7c704d21fbaecfe4fe57506a2d24ec4f1199e7a70c4177abf17ae"
 S156 = "6d0839d91c6ebde801214e9baca909954bf80fea314666e66ee0b1594927566c"
 S225 = "d8cc3b9f9af8d0ec44ad234d83ee649048e0415eb31816dc318c88d7a1b8129b"
+S244 = "689d52be3ed3a4b20bdd8d832386d4a51a4fba0820ec4725371675ce87247a5a"
 NEXT = 53
 PROBES = range(68, 84)
 FOLLOWUPS = range(84, 88)
@@ -30,6 +31,7 @@ WING = range(213, 221)
 RELABEL = range(221, 229)
 RESIDUAL = range(229, 237)
 TEMPO = range(237, 245)
+BONUS = range(245, 253)
 S225_SLOTS = range(RESIDUAL.start, TEMPO.stop)
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -50,6 +52,8 @@ def read(path, expected, size=SIZE):
 
 
 def parent_sha(slot):
+    if slot in BONUS:
+        return S244
     if slot in S225_SLOTS:
         return S225
     if slot in S156_SLOTS:
@@ -60,6 +64,8 @@ def parent_sha(slot):
 
 
 def primary(slot, base):
+    if slot in BONUS:
+        return read("models/dev595/s244.txt", S244, V15 + 1)
     if slot in S225_SLOTS:
         return read("models/dev595/s225.txt", S225, V11)
     if slot in S156_SLOTS:
@@ -723,4 +729,15 @@ def tempo_variants():
     return base, {
         slot: (f"S225 tempo={bonus}", padded + [bonus])
         for slot, bonus in zip(TEMPO, bonuses, strict=True)
+    }
+
+
+def bonus_variants():
+    """S245–252 change only the final tempo entry in the S244 benchmark."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(BONUS.start, base)
+    bonuses = (18, 20, 22, 24, 28, 32, 40, 48)
+    return base, {
+        slot: (f"S244 tempo={bonus}", parent[:-1] + [bonus])
+        for slot, bonus in zip(BONUS, bonuses, strict=True)
     }
