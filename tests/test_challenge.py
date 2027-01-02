@@ -9,8 +9,15 @@ from unittest.mock import patch
 
 from bench.archive import encoded
 from tune import challenge, retest, timed
-from tune.openings import FOLLOWUP_SHA, FRONTIER_SHA, PHASE_SHA, PROBE_SHA, SCALE_SHA
-from tune.recipes import followup_variants, phase_variants, probe_variants, scale_variants
+from tune.openings import (
+    COMBINED_SHA,
+    FOLLOWUP_SHA,
+    FRONTIER_SHA,
+    PHASE_SHA,
+    PROBE_SHA,
+    SCALE_SHA,
+)
+from tune.recipes import probe_variants
 
 
 class Challenge(unittest.TestCase):
@@ -75,18 +82,13 @@ class Challenge(unittest.TestCase):
             (88, 8, "frontier", FRONTIER_SHA, "S70", 7),
             (157, 12, "scale", SCALE_SHA, "S156", 11),
             (181, 13, "phase", PHASE_SHA, "S156", 11),
+            (189, 13, "combined", COMBINED_SHA, "S156", 11),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.
                 self.recipes = {slot: ("v8", probe_variants()[1][70][1] + [0, 0])}
-            elif group == "scale":
-                _, self.recipes = scale_variants()
-            elif group == "phase":
-                _, self.recipes = phase_variants()
             else:
-                _, self.recipes = (
-                    probe_variants if group == "probes" else followup_variants
-                )()
+                _, self.recipes = challenge.SERIES[group].models()
             load.return_value = (dict(retest=self.ops), None, self.recipes)
             with self.subTest(slot=slot):
                 self.root = base / str(slot)

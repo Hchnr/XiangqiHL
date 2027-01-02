@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from hl.layout import DIRECTION, METHODS, PRIOR, SIZE, SOURCE, V4, W
+from hl.layout import DIRECTION, EXTRA, METHODS, PRIOR, SIZE, SOURCE, V4, W
 from learn.model import O, identity
 
 PARENT = "d32a5bdf726fb3a1c811e92e09b0f65bee5458113d0f0bda7e7bc6a3c6d28fa3"
@@ -22,7 +22,8 @@ SCALE = range(157, 165)
 FORKS = range(165, 173)
 PAIRED = range(173, 181)
 PHASE = range(181, 189)
-S156_SLOTS = range(SCALE.start, PHASE.stop)
+COMBINED = range(189, 197)
+S156_SLOTS = range(SCALE.start, COMBINED.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
@@ -556,3 +557,26 @@ def phase_variants():
             v = prefix + [round(step * x) for x in values]
             out.append((f"S156 {name} x {step}", v))
     return base, dict(zip(PHASE, out, strict=True))
+
+
+def combined_variants():
+    """S189–196 combine the paired linear fits with the S181 and S182 tables."""
+    base, paired = paired_variants()
+    _, phase = phase_variants()
+    parent = primary(COMBINED.start, base)
+    out = []
+    for a in (174, 175, 178, 180):
+        v = paired[a][1]
+        if (
+            v[:W] != parent[:W]
+            or v[W + 350 : W + 356] != parent[W + 350 : W + 356]
+            or v[PRIOR:EXTRA] != parent[PRIOR:EXTRA]
+            or v[SOURCE:] != parent[SOURCE:]
+        ):
+            raise ValueError(f"unexpected paired parent for S{a}")
+        for b in (181, 182):
+            material = phase[b][1]
+            if material[:-175] != parent + [0] * 75:
+                raise ValueError(f"unexpected phase parent or scale for S{b}")
+            out.append((f"S{a} + S{b}", v + material[len(parent) :]))
+    return base, dict(zip(COMBINED, out, strict=True))
