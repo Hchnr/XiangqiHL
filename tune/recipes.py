@@ -1,5 +1,6 @@
 """Frozen challengers. Slot numbers determine opponents and opening families."""
 
+from itertools import product
 from pathlib import Path
 
 from hl.layout import DIRECTION, EXTRA, METHODS, PRIOR, SIZE, SOURCE, V4, W
@@ -39,7 +40,8 @@ CAPTURES = range(261, 269)
 CONTINUATION = range(269, 270)
 PROTECT = range(270, 271)
 ROOT_REDUCTION = range(271, 279)
-S259_SLOTS = range(CAPTURES.start, ROOT_REDUCTION.stop)
+QFILTER = range(279, 287)
+S259_SLOTS = range(CAPTURES.start, QFILTER.stop)
 S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -825,3 +827,22 @@ def root_reduction_variants():
             v[SIZE : SIZE + 2] = late, depth
             trials.append((f"S259 root_late={late} root_depth={depth}", v))
     return base, dict(zip(ROOT_REDUCTION, trials, strict=True))
+
+
+def qfilter_variants():
+    """S279–286 isolate exchange and material pruning in quiescence."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(QFILTER.start, base)
+    # Skip the unchanged parent. The last trial also removes delta pruning
+    # to isolate its effect when QFutility is off.
+    grid = list(product((1, 0), (0, 1), (1, 0), (50,)))[1:]
+    trials = []
+    for reject, safety, futility, delta in [*grid, (1, 0, 0, 0)]:
+        v = parent.copy()
+        v[V4 + METHODS.index("qreject")] = reject
+        v[V4 + METHODS.index("qsafety")] = safety
+        v[V4 + METHODS.index("qfutility")] = futility
+        v[O["delta"]] = delta
+        label = f"S259 qreject={reject} qsafety={safety} qfutility={futility} delta={delta}"
+        trials.append((label, v))
+    return base, dict(zip(QFILTER, trials, strict=True))
