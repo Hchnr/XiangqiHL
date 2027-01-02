@@ -42,6 +42,8 @@ from tune.openings import (
     PROBE_SIZES,
     SCALE_SHA,
     SCALE_SIZES,
+    SCOUT_SHA,
+    SCOUT_SIZES,
     SHA,
     SIZES,
     WINDOW_SHA,
@@ -62,6 +64,7 @@ from tune.recipes import (
     PHASE,
     PROBES,
     SCALE,
+    SCOUT,
     WINDOW,
     balance_variants,
     combined_variants,
@@ -77,6 +80,7 @@ from tune.recipes import (
     primary,
     probe_variants,
     scale_variants,
+    scout_variants,
     variants,
     window_variants,
 )
@@ -105,6 +109,7 @@ SERIES = {
     "paired": Series(PAIRED, PAIRED_SHA, PAIRED_SIZES, paired_variants),
     "phase": Series(PHASE, PHASE_SHA, PHASE_SIZES, phase_variants),
     "combined": Series(COMBINED, COMBINED_SHA, COMBINED_SIZES, combined_variants),
+    "scout": Series(SCOUT, SCOUT_SHA, SCOUT_SIZES, scout_variants),
 }
 
 

@@ -23,7 +23,8 @@ FORKS = range(165, 173)
 PAIRED = range(173, 181)
 PHASE = range(181, 189)
 COMBINED = range(189, 197)
-S156_SLOTS = range(SCALE.start, COMBINED.stop)
+SCOUT = range(197, 205)
+S156_SLOTS = range(SCALE.start, SCOUT.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
@@ -580,3 +581,17 @@ def combined_variants():
                 raise ValueError(f"unexpected phase parent or scale for S{b}")
             out.append((f"S{a} + S{b}", v + material[len(parent) :]))
     return base, dict(zip(COMBINED, out, strict=True))
+
+
+def scout_variants():
+    """S197–204 vary scout depth and protection after reduced searches."""
+    base = read("models/hl600/selected.txt", PARENT)
+    padded = primary(SCOUT.start, base) + [0] * (75 + 175)
+    out = []
+    for scout in range(4):
+        # Guard 1 protects direct children of root reductions. Guard 2
+        # extends the same protection to reductions at internal nodes.
+        for guard in ((1, 2) if scout == 0 else (0, 2)):
+            label = f"S156 scout={scout} guard={guard}"
+            out.append((label, padded + [scout, guard]))
+    return base, dict(zip(SCOUT, out, strict=True))

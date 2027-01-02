@@ -32,6 +32,7 @@ VERSIONS = {
     SIZE + 8 + 588 + 225 + 1: "XiangqiHL HL v0.0.11",
     SIZE + 8 + 588 + 225 + 1 + 75: "XiangqiHL HL v0.0.12",
     SIZE + 8 + 588 + 225 + 1 + 75 + 175: "XiangqiHL HL v0.0.13",
+    SIZE + 8 + 588 + 225 + 1 + 75 + 175 + 2: "XiangqiHL HL v0.0.14",
 }
 
 

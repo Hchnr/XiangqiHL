@@ -69,6 +69,6 @@ private:
   bool forced_mate(const Game &, const std::vector<Move> &, std::vector<Move> &);
   int solve(Game &, int depth, int ply, int alpha, int beta,
             std::vector<Move> &pv, bool follow, int extensions = 2,
-            bool probe_after_evasion = false);
+            bool probe_after_evasion = false, bool reduced_entry = false);
 };
 } // namespace xq
