@@ -3,12 +3,13 @@
 import tempfile
 import unittest
 from importlib.util import find_spec
+from itertools import product
 from pathlib import Path
 from unittest.mock import patch
 
 from bench.archive import digest, encoded
 from hl.layout import SIZE
-from learn.model import engine, identity
+from learn.model import O, engine, identity
 from tune import retest, screen
 from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
 from tune.recipes import (
@@ -23,6 +24,7 @@ from tune.recipes import (
     PAIRED,
     PARENT,
     PHASE,
+    QDEPTH,
     RELABEL,
     RELABEL_WEIGHTS,
     RETREAT,
@@ -132,6 +134,30 @@ class Frontier(unittest.TestCase):
             self.assertEqual(screen.parent_sha(i), S244)
         with self.assertRaisesRegex(ValueError, "mixed opening pools"):
             screen.run(None, None, [244, 245], False)
+
+    def test_tempo_with_deeper_captures(self):
+        spec = screen.SERIES["qdepth"]
+        base, models = spec.models()
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(list(models), list(range(253, 261)))
+        self.assertEqual(retest.slate("qdepth"), (QDEPTH, (0, 4)))
+        self.assertNotIn(spec.sha, (screen.pool_sha(244), screen.pool_sha(252)))
+        parent = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)
+        fixed = {
+            16: screen.tempo_variants()[1][244][1],
+            24: screen.bonus_variants()[1][248][1],
+        }
+        settings = product((16, 24), (5, 6), (1, 2))
+        for i, (bonus, depth, count) in zip(QDEPTH, settings, strict=True):
+            label, v = models[i]
+            self.assertEqual(label, f"S225 tempo={bonus} qdepth={depth} qcount={count}")
+            control = fixed[bonus].copy()
+            control[O["qdepth"]], control[SIZE + 3] = depth, count
+            self.assertEqual(v, control)
+            self.assertEqual(screen.primary(i, base), parent)
+            self.assertEqual(screen.parent_sha(i), S225)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [252, 253], False)
 
     def test_frozen_relabel_winner(self):
         saved = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)

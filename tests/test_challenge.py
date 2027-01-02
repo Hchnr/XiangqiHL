@@ -16,6 +16,7 @@ from tune.openings import (
     FRONTIER_SHA,
     PHASE_SHA,
     PROBE_SHA,
+    QDEPTH_SHA,
     RELABEL_SHA,
     RESIDUAL_SHA,
     RETREAT_SHA,
@@ -98,6 +99,7 @@ class Challenge(unittest.TestCase):
             (236, 11, "residual", RESIDUAL_SHA, "S225", 11),
             (237, 16, "tempo", TEMPO_SHA, "S225", 11),
             (245, 16, "bonus", BONUS_SHA, "S244", 16),
+            (253, 16, "qdepth", QDEPTH_SHA, "S225", 11),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.
@@ -147,6 +149,15 @@ class Challenge(unittest.TestCase):
                     getattr(challenge, opponent),
                 )
                 self.assertEqual(manifest["pools"], pool_id)
+                if group == "qdepth":
+                    # The preceding series also used v16 candidates but a
+                    # different parent. Never resume with its opponent.
+                    path = args[1] / "manifest.json"
+                    original = path.read_bytes()
+                    path.write_bytes(encoded(dict(manifest, parent=challenge.S244)))
+                    with self.assertRaisesRegex(ValueError, "conflicting archive"):
+                        challenge.run(self.root, binary, 1, "confirm", group=group)
+                    path.write_bytes(original)
                 for path in (binary, self.root / "refinements.json"):
                     original = path.read_bytes()
                     path.write_bytes(b"changed")
