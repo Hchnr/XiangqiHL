@@ -40,6 +40,8 @@ from tune.openings import (
     PHASE_SIZES,
     PROBE_SHA,
     PROBE_SIZES,
+    RETREAT_SHA,
+    RETREAT_SIZES,
     SCALE_SHA,
     SCALE_SIZES,
     SCOUT_SHA,
@@ -63,6 +65,7 @@ from tune.recipes import (
     PARENT,
     PHASE,
     PROBES,
+    RETREAT,
     SCALE,
     SCOUT,
     WINDOW,
@@ -79,6 +82,7 @@ from tune.recipes import (
     phase_variants,
     primary,
     probe_variants,
+    retreat_variants,
     scale_variants,
     scout_variants,
     variants,
@@ -110,6 +114,7 @@ SERIES = {
     "phase": Series(PHASE, PHASE_SHA, PHASE_SIZES, phase_variants),
     "combined": Series(COMBINED, COMBINED_SHA, COMBINED_SIZES, combined_variants),
     "scout": Series(SCOUT, SCOUT_SHA, SCOUT_SIZES, scout_variants),
+    "retreat": Series(RETREAT, RETREAT_SHA, RETREAT_SIZES, retreat_variants),
 }
 
 

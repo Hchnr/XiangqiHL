@@ -24,7 +24,8 @@ PAIRED = range(173, 181)
 PHASE = range(181, 189)
 COMBINED = range(189, 197)
 SCOUT = range(197, 205)
-S156_SLOTS = range(SCALE.start, SCOUT.stop)
+RETREAT = range(205, 213)
+S156_SLOTS = range(SCALE.start, RETREAT.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
@@ -595,3 +596,24 @@ def scout_variants():
             label = f"S156 scout={scout} guard={guard}"
             out.append((label, padded + [scout, guard]))
     return base, dict(zip(SCOUT, out, strict=True))
+
+
+def retreat_variants():
+    """S205–212 vary QuietCount on four frozen profiles, preserving each format."""
+    base, forks = fork_variants()
+    _, paired = paired_variants()
+    _, phase = phase_variants()
+    out = []
+    for slot, source in (
+        (156, primary(RETREAT.start, base)),
+        (165, forks[165][1]),
+        (174, paired[174][1]),
+        (182, phase[182][1]),
+    ):
+        if source[SIZE + 7] != 0:
+            raise ValueError(f"expected QuietCount=0 for S{slot}")
+        for escape in (2, 3):
+            v = source.copy()
+            v[SIZE + 7] = escape
+            out.append((f"S{slot} escape={escape}", v))
+    return base, dict(zip(RETREAT, out, strict=True))

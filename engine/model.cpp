@@ -522,7 +522,7 @@ void Model::set(const std::vector<int> &v) {
   if (v.size() >= v8size) {
     auto s = v.begin() + v7size;
     if (s[CaptureReduction] < 0 || s[CaptureReduction] > 3 ||
-        s[QuietCount] < 0 || s[QuietCount] > 1)
+        s[QuietCount] < 0 || s[QuietCount] > 3)
       throw std::invalid_argument("search selectivity");
   }
   if (v.size() >= v11size && v[v10size] != 0 && v[v10size] != 1)
