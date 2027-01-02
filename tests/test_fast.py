@@ -106,6 +106,24 @@ class FastPath(unittest.TestCase):
             self.assertEqual(game.pop(), move)
             self.assertEqual((game.state(), game.captures(), game.verdict()), expected)
 
+    def test_only_movable_piece_on_each_rank(self):
+        # Start from stalemate. Only the added horse can move, even when
+        # placed on the last rank probed. Rotate to cover both sides.
+        rows = "4k4/3R5/5R3/9/9/9/4P4/9/9/4K4".split("/")
+        for rank, row in enumerate(rows):
+            board = rows.copy()
+            board[rank] = "n" + str(int(row[0]) - 1) + row[1:]
+            fen = "/".join(board)
+            for layout, side in ((fen, "b"), (fen[::-1].swapcase(), "w")):
+                pos = f"{layout} {side} - - 0 1"
+                with self.subTest(pos=pos):
+                    game = xq.Game(pos)
+                    legal = Referee(pos).legal()
+                    file = "a" if side == "b" else "i"
+                    self.assertEqual({m[0] for m in legal}, {file})
+                    self.assertCountEqual(game.legal(), legal)
+                    self.assertEqual(game.captures()[1:3], (True, True))
+
     def test_move_witness(self):
         rng = random.Random(72108)
         for start in PERFT:

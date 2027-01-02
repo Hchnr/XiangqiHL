@@ -433,13 +433,17 @@ bool Position::has_legal() const {
   // Only existence matters. A general move often answers a check directly.
   if (in_check && try_piece(king[turn]))
     return true;
-  for (int y = 0; y < 10; ++y)
+  // Probe the two home-side pawn ranks first. A forward step there
+  // often supplies a legal witness. Move lists keep their board order.
+  for (int r : {3, 4, 2, 1, 0, 5, 6, 7, 8, 9}) {
+    const int y = turn == Red ? r : 9 - r;
     for (unsigned row = ranks[y]; row; row &= row - 1) {
       int i = sq(std::countr_zero(row), y);
       if (color(piece[i]) == turn && !(in_check && i == king[turn]) &&
           try_piece(i))
         return true;
     }
+  }
   return false;
 }
 
