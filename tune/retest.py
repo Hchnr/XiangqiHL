@@ -13,7 +13,13 @@ from bench.archive import digest, encoded
 from learn.duel import aggregate, game, score
 from learn.model import identity
 from tools.confirm600 import model_bytes, pieces_of, resample, write_once
-from tune.openings import DIRECT225_SHA, DIRECT244_SHA, DIRECT259_SHA, rebuild
+from tune.openings import (
+    DIRECT225_SHA,
+    DIRECT244_SHA,
+    DIRECT259_SHA,
+    DIRECT266_SHA,
+    rebuild,
+)
 from tune.recipes import (
     NEXT,
     PARENT,
@@ -23,6 +29,7 @@ from tune.recipes import (
     S225,
     S244,
     S259,
+    S266,
     parent_sha,
     read,
 )
@@ -46,8 +53,8 @@ RESERVED = (80, 76, 72, 68)
 PROBE_BLOCKS = (0, 4, 8, 12)
 NODES = 4000
 COUNT = 256
-BASELINES = {70: S70, 156: S156, 225: S225, 244: S244, 259: S259}
-DIRECT_POOLS = {225: DIRECT225_SHA, 244: DIRECT244_SHA, 259: DIRECT259_SHA}
+BASELINES = {70: S70, 156: S156, 225: S225, 244: S244, 259: S259, 266: S266}
+DIRECT_POOLS = {225: DIRECT225_SHA, 244: DIRECT244_SHA, 259: DIRECT259_SHA, 266: DIRECT266_SHA}
 
 
 def slate(group):
