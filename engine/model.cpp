@@ -519,7 +519,7 @@ int Model::order(const Position &p, Move m) const {
       opt[PositionOrder] * (weights[to] - weights[from]) +
           opt[Policy] * policy[to] +
           (directional ? source[from] + directions[direction(c, m)] : 0),
-      -6000, 6000);
+      -order_limit, order_limit);
 }
 void Model::set(const std::vector<int> &v) {
   if (v.empty()) {

@@ -52,6 +52,10 @@ private:
   };
   std::vector<Cached> eval_cache;
   int static_eval(const Position &);
+  // Cache only the model prior. Threats, history and checks are position-dependent.
+  static constexpr int move_pairs = 90 * 90;
+  std::array<int16_t, 7 * move_pairs> quiet_prior{};
+  int quiet_order(const Position &, Move);
   Limits opt;
   Model model;
   using HistoryTable = std::array<std::array<int, 90>, 90>;
