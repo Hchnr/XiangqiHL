@@ -95,6 +95,46 @@ class Relations(unittest.TestCase):
                     break
                 g.push(rng.choice(g.legal()))
 
+    def test_tactical_control_weights(self):
+        from hl.layout import PRIOR, W
+
+        # Isolate the five tactical features and cancel each one with the
+        # corresponding signed relations. Keep the raw feature paths separate.
+        bonuses = [101, -211, 307, -401, 503]
+        base = initial()
+        base[W:PRIOR] = [0] * 372 + bonuses
+        other, counts, cancel = base.copy(), base.copy(), base.copy()
+        other[EXTRA + 392] = 17  # Nonzero relations without control.
+        counts[EXTRA + 546] = 23  # Control without any attack-pair weights.
+        for t in range(3):
+            own = EXTRA + 399 + 7 * t
+            enemy = EXTRA + 448 + 7 * t
+            cancel[own : own + 3] = [-bonuses[0]] * 3
+            cancel[enemy : enemy + 3] = [-x for x in bonuses[1:4]]
+            cancel[enemy + 6] = -bonuses[4]
+
+        for fen, feature in (
+            ("3k5/9/9/9/4N4/4R4/9/9/9/5K3 w", 0),
+            ("3k5/9/9/9/4r4/2N6/9/9/9/5K3 w", 1),
+            ("3k5/9/9/4n4/4P4/4C4/9/9/9/5K3 w", 2),
+            ("3k5/9/9/9/4c4/4R4/9/9/9/5K3 w", 3),
+            ("3k5/9/3R5/9/9/9/9/9/9/5K3 b", 4),
+        ):
+            g = xq.Game(fen)
+            sign = 1 if fen.endswith(" w") else -1
+            self.assertEqual(
+                xq.features(g)[372:], [int(i == feature) for i in range(5)]
+            )
+            raw = xq.relations(g)
+            for v in (base[:V4], base, other, counts, cancel):
+                extra = sum(w * x for w, x in zip(v[EXTRA:], raw))
+                if v is cancel:
+                    self.assertEqual(extra, -bonuses[feature])
+                for mobility, tactical in ((0, 0), (0, 1), (1, 0), (1, 1)):
+                    v[O["mobility"]], v[O["tactical"]] = mobility, tactical
+                    bonus = bonuses[feature] if mobility and tactical else 0
+                    self.assertEqual(xq.model_score(g, v), sign * (bonus + extra))
+
     def test_material_counts(self):
         # Evaluate the imbalance terms one piece at a time, independently
         # of the engine's aggregated red/black cross-products.
