@@ -131,6 +131,7 @@ class PublishedResults(unittest.TestCase):
             c = [f"target,S70,Pikafish300,{i},P,1,1\n" for i in range(256)]
             d = [f"target,S156,Pikafish300,{i},P,0.5,0.5\n" for i in range(256)]
             e = [f"target,S225,Pikafish300,{i},P,1,0.5\n" for i in range(256)]
+            f = [f"target,S244,Pikafish300,{i},P,1,1\n" for i in range(256)]
             path.write_text(header + "".join(a + b))
             self.assertEqual(
                 results(path)["target", "S46", "R595"],
@@ -150,7 +151,20 @@ class PublishedResults(unittest.TestCase):
             self.assertEqual(reports["target", "S225", "S70"]["mean"], -0.25)
             self.assertEqual(reports["target", "S225", "S46"]["mean"], 0)
             self.assertEqual(reports["target", "S225", "R595"]["mean"], 0.5)
+            path.write_text(header + "".join(f + a + b + c + d + e))
+            reports = results(path)
+            for opponent, mean in (
+                ("S225", 0.25),
+                ("S156", 0.5),
+                ("S70", 0),
+                ("S46", 0.25),
+                ("R595", 0.75),
+            ):
+                self.assertEqual(reports["target", "S244", opponent]["mean"], mean)
             for rows, error in (
+                (a + b + c + d + f, "unpaired"),
+                (a + b + c + d + e + f[::-1], "unpaired"),
+                (a + b + c + d + e + f[:-1], "incomplete"),
                 (a + b + c + e, "unpaired"),
                 (a + b + c + d + e[::-1], "unpaired"),
                 (a + b + c + d + e[:-1], "incomplete"),
