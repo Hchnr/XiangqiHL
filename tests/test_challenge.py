@@ -10,6 +10,7 @@ from unittest.mock import patch
 from bench.archive import encoded
 from tune import challenge, retest, timed
 from tune.openings import (
+    BONUS_SHA,
     COMBINED_SHA,
     FOLLOWUP_SHA,
     FRONTIER_SHA,
@@ -96,6 +97,7 @@ class Challenge(unittest.TestCase):
             (221, 11, "relabel", RELABEL_SHA, "S156", 11),
             (236, 11, "residual", RESIDUAL_SHA, "S225", 11),
             (237, 16, "tempo", TEMPO_SHA, "S225", 11),
+            (245, 16, "bonus", BONUS_SHA, "S244", 16),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.
