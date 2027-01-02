@@ -28,6 +28,8 @@ from tune.openings import (
     COMBINED_SIZES,
     CONTEXT_SHA,
     CONTEXT_SIZES,
+    CONTINUATION_SHA,
+    CONTINUATION_SIZES,
     FOLLOWUP_SHA,
     FOLLOWUP_SIZES,
     FORCING_SHA,
@@ -71,6 +73,7 @@ from tune.recipes import (
     CAPTURES,
     COMBINED,
     CONTEXT,
+    CONTINUATION,
     FOLLOWUPS,
     FORCING,
     FORKS,
@@ -95,6 +98,7 @@ from tune.recipes import (
     capture_variants,
     combined_variants,
     context_variants,
+    continuation_variants,
     followup_variants,
     forcing_variants,
     fork_variants,
@@ -150,6 +154,9 @@ SERIES = {
     "bonus": Series(BONUS, BONUS_SHA, BONUS_SIZES, bonus_variants),
     "qdepth": Series(QDEPTH, QDEPTH_SHA, QDEPTH_SIZES, qdepth_variants),
     "captures": Series(CAPTURES, CAPTURES_SHA, CAPTURES_SIZES, capture_variants),
+    "continuation": Series(
+        CONTINUATION, CONTINUATION_SHA, CONTINUATION_SIZES, continuation_variants
+    ),
 }
 
 
