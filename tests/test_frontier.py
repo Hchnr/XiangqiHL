@@ -30,6 +30,7 @@ from tune.recipes import (
     QDEPTH,
     QFILTER,
     QREPLY,
+    QTEMPO,
     RELABEL,
     RELABEL_WEIGHTS,
     RETREAT,
@@ -52,6 +53,24 @@ from tune.recipes import (
 
 
 class Frontier(unittest.TestCase):
+    def test_deeper_tempo_grid(self):
+        base, models = screen.SERIES["qtempo"].models()
+        parent = read("models/dev595/s259.txt", S259, V16)
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(retest.slate("qtempo"), (QTEMPO, (0, 4)))
+        self.assertEqual(list(models), list(range(301, 309)))
+        self.assertEqual((parent[-1], parent[O["qdepth"]]), (24, 6))
+        settings = [(20, 6), (20, 8), (24, 7), (24, 8), (28, 6), (28, 8), (32, 6), (32, 8)]
+        for slot, (tempo, depth) in zip(QTEMPO, settings, strict=True):
+            expected = parent.copy()
+            expected[-1] = tempo
+            expected[O["qdepth"]] = depth
+            self.assertEqual(models[slot][1], expected)
+            self.assertEqual(screen.parent_sha(slot), S259)
+            self.assertEqual(screen.primary(slot, base), parent)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [300, 301], False)
+
     def test_switches_after_evasions(self):
         base, models = screen.SERIES["qreply"].models()
         parent = read("models/dev595/s259.txt", S259, V16)

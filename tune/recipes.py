@@ -43,7 +43,8 @@ ROOT_REDUCTION = range(271, 279)
 QFILTER = range(279, 287)
 EXPOSURE = range(287, 295)
 QREPLY = range(295, 301)
-S259_SLOTS = range(CAPTURES.start, QREPLY.stop)
+QTEMPO = range(301, 309)
+S259_SLOTS = range(CAPTURES.start, QTEMPO.stop)
 S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -879,3 +880,18 @@ def qreply_variants():
         v[SIZE + 6] = reduction
         trials.append((f"S259 probe={probe} capture_reduction={reduction}", v))
     return base, dict(zip(QREPLY, trials, strict=True))
+
+
+def qtempo_variants():
+    """S301–308 test tempo at the S259 horizon and two plies beyond."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(QTEMPO.start, base)
+    trials = []
+    for tempo in (20, 24, 28, 32):
+        # At +24, depth six is the parent. Use its slot to test depth seven.
+        for depth in ((7, 8) if tempo == 24 else (6, 8)):
+            v = parent.copy()
+            v[O["qdepth"]] = depth
+            v[V15] = tempo
+            trials.append((f"S259 tempo={tempo} qdepth={depth}", v))
+    return base, dict(zip(QTEMPO, trials, strict=True))
