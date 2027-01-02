@@ -2543,3 +2543,29 @@ python3 -B -m tune.retest "$run_qtempo" qtempo --workers 8
 以上同一模型的新旧 UCI 输出逐字节相同。另对照了 7,938 份完整搜索报告，以及 1,386,277 个局面中快速判定与完整合法着列表的结果。后者包括 33,419 个受将局面，样本里没有将死或困毙，另由规则测试覆盖。新增测试在困毙局面逐横线放入唯一能走动的马，并旋转棋盘交换双方。
 
 首轮的两个 native 组合出现较大波动，原数据保留。另跑一轮正反序，S266 开局组复测为 +6.186%、+4.065%，连同首轮的四次几何平均为 +3.173%。S259 在 18–39 手训练组首轮为 −8.198%、+3.010%，复测为 +3.353%、+3.235%，四次几何平均为 +0.224%。
+
+### S259 新旧通用版的等时对照
+
+保持 [S259](../models/dev595/s259.txt) 不变，将 `0b68e43` 的通用 Release 与 S259 对 S225 等时验证时冻结的 `7f71f5d` 程序比较。两版均以 `XiangqiHL HL v0.0.16` 应答。归档按顺序记录两个程序、模型、开局池及裁判扩展的摘要，拒绝相同程序互测及中途更换程序。
+
+| 程序 | SHA-256 | 每秒节点数 |
+|---|---|---:|
+| 原版 S259 | `ae36002cf67ab6e864fc4dfd44a7a52e4735cbb5fc4af63255432b3ab686351e` | 363,131 |
+| 新版 BuildS259 | `8c0993162db2ad3bf44a5a064a6a99d147a11db21d7c58a5a02b0e7c50c16612` | 414,137 |
+
+用 `tune.speed` 在同一核心上交叉运行，沿用 128 个开局、每着 32,000 节点。表中按各自四次吞吐量取算术平均。正序、反序分别提升 14.383%、13.711%，倍率的几何平均提升 14.046%。完整 UCI 输出逐字节一致，SHA-256 为 `6ef03e0e30c121f92f741b917708982452726c44aa8d7d1c3ee54eea0e50eaa4`。
+
+等时另用种子 507532001 起的 576 个开局族，排除 M1、HL100–600 和以上开发池。每方 10 秒、每着加 0.1 秒。沿用双程序对照的门槛，试赛 64 对至少 54.6875% 才进入 256 对预选，预选超过 50% 才进入 256 对独立确认。确认看单侧 95% 下界是否超过 50%，各阶段均须零故障。
+
+在仓库根目录使用前述 Python 环境和 `build/dev` 扩展。以下命令将旧源码和构建保存在 `build/archive` 内，每次选用空目录。
+
+```bash
+mkdir -p build/archive
+original=$(mktemp -d "$PWD/build/archive/s259.XXXXXXXX")
+git archive 7f71f5d | tar -x -C "$original"
+(cd "$original" && cmake --preset engine && cmake --build --preset engine -j2)
+run_build259=$(mktemp -d)
+python3 -B -m tune.openings "$run_build259/pools.json" --build259 --workers 4
+python3 -B -m tune.reply "$run_build259" "$PWD/build/engine/b0" \
+    --s259-baseline "$original/build/engine/b0" --workers 7 --through confirm
+```
