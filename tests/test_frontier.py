@@ -50,7 +50,8 @@ class Frontier(unittest.TestCase):
                 key = identity(v + [0] * (v15 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), RELABEL.stop)
+        final_slot = max(s.slots.stop for s in screen.SERIES.values())
+        self.assertEqual(len(seen), final_slot)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
@@ -64,6 +65,34 @@ class Frontier(unittest.TestCase):
             RELABEL_WEIGHTS,
             {W + j if j < PRIOR - W else EXTRA + j - (PRIOR - W) for j in THREATS},
         )
+
+    @unittest.skipUnless(find_spec("numpy"), "training columns require NumPy")
+    def test_residual_steps_and_offsets(self):
+        from hl.layout import EXTRA, PRIOR, W
+        from tune.relabel import RESIDUAL_PROFILES
+
+        base, models = screen.residual_variants()
+        parent = screen.primary(229, base)
+        for slot, (label, v) in models.items():
+            origin, name, _, step = label.split()
+            self.assertEqual(origin, "S225")
+            self.assertEqual(
+                (name, float(step)),
+                (
+                    ("res_contact", "res_tactical", "res_square")[(slot - 229) // 3],
+                    (1, 0.5, 1.5)[(slot - 229) % 3],
+                ),
+            )
+            path = Path(f"models/dev595/{name}.txt")
+            fitted = list(map(int, path.read_text().split()))
+            allowed = {
+                W + j if j < PRIOR - W else EXTRA + j - (PRIOR - W)
+                for j in RESIDUAL_PROFILES[name][0]
+            }
+            for i, (a, b, w) in enumerate(zip(parent, fitted, v, strict=True)):
+                if i not in allowed:
+                    self.assertEqual(b, a)
+                self.assertEqual(w, a + round(float(step) * (b - a)))
 
     def test_frozen_relabel_winner(self):
         saved = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)
