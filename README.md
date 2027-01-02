@@ -17,7 +17,12 @@ M0 提供可撤销的 C++20 象棋棋盘、独立 Python 裁判、UCI 客户端�
 
 `native` 使用 GCC 或 Clang 的 `-march=native`，适合在编译机器上进行对局。换到指令集不同的机器时请重编，或使用通用的 `engine` 预设。两种构建采用相同模型和搜索规则。
 
-使用其他生成器时，可以用 `cmake -S . -B build/engine -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF` 和 `cmake --build build/engine -j2`。
+同一构建目录只能使用一种 CMake 生成器。预设使用 Unix Makefiles。使用 Ninja 时单独配置到 `build/engine-ninja/`，可以与预设并存。
+
+```bash
+cmake -S . -G Ninja -B build/engine-ninja -DCMAKE_BUILD_TYPE=Release -DXQ_PYTHON=OFF
+cmake --build build/engine-ninja -j2
+```
 
 ## 运行 S225（推荐试用）
 
@@ -198,7 +203,7 @@ bash tests/accept_m1.sh play
 - 每批以独立目录登记开局、种子和版本。新结果先写独占临时目录再发布。校验失败保留原尝试，排除故障后另开归档。仅在 `PASS M1 v0.0.3` 后登记战绩，示例命令如下。维护者单点写入，按比赛索引摘要去重，重搜不重复计局。
 
 ```bash
-python3 -m bench.ledger "$M" --version "v0.0.3 · B0" --date "$(date +%F)"
+python3 -B -m bench.ledger "$M" --version "v0.0.3 · B0" --date "$(date +%F)"
 ```
 
 `bench.ledger` 默认维护本地研究目录的历史表，用 `--path` 可指定其他 Markdown 文件。研究记录、对局明细、二进制和外部权重都不随仓库分发。
