@@ -492,7 +492,7 @@ void Model::set(const std::vector<int> &v) {
   if (v.size() != v4size && v.size() != v5size && v.size() != v6size &&
       v.size() != v7size && v.size() != v8size && v.size() != v9size &&
       v.size() != v10size && v.size() != v11size && v.size() != v12size &&
-      v.size() != v13size)
+      v.size() != v13size && v.size() != v14size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -531,6 +531,10 @@ void Model::set(const std::vector<int> &v) {
       std::any_of(v.begin() + v11size, v.begin() + v12size,
                   [](int n) { return n < -256 || n > 256; }))
     throw std::invalid_argument("material scale");
+  if (v.size() == v14size &&
+      (v[v13size] < 0 || v[v13size] > 3 ||
+       v[v13size + 1] < 0 || v[v13size + 1] > 2))
+    throw std::invalid_argument("scout settings");
   *this = Model{};
   enabled = true;
   root_pvs = v.size() >= v11size && v[v10size];
@@ -539,7 +543,11 @@ void Model::set(const std::vector<int> &v) {
     use_scale = std::any_of(scale.begin(), scale.end(),
                             [](int n) { return n != 0; });
   }
-  if (v.size() == v13size) {
+  if (v.size() == v14size) {
+    scout_depth = v[v13size];
+    guard_reduction = v[v13size + 1];
+  }
+  if (v.size() >= v13size) {
     std::copy_n(v.begin() + v12size, phase_bins, phase.begin());
     use_phase = std::any_of(phase.begin(), phase.end(),
                             [](int n) { return n != 0; });

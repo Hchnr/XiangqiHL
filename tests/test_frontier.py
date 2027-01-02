@@ -24,6 +24,7 @@ from tune.recipes import (
     S70,
     S156,
     SCALE,
+    SCOUT,
     WINDOW,
     frontier_variants,
     read,
@@ -32,19 +33,40 @@ from tune.recipes import (
 
 class Frontier(unittest.TestCase):
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v13 is a no-op. Reject such duplicates.
+        # Padding older model formats to v14 is a no-op. Reject such duplicates.
+        v14 = SIZE + 8 + 588 + 225 + 1 + 75 + 175 + 2
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 + 75 + 175 - len(v)))
+                self.assertLessEqual(len(v), v14)
+                key = identity(v + [0] * (v14 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), COMBINED.stop)
+        self.assertEqual(len(seen), SCOUT.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_scout_candidates(self):
+        spec = screen.SERIES["scout"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(range(197, 205)))
+        self.assertEqual(retest.slate("scout"), (SCOUT, (0, 4)))
+        self.assertEqual(spec.sizes, screen.SERIES["combined"].sizes)
+        self.assertNotEqual(spec.sha, screen.SERIES["combined"].sha)
+        self.assertEqual(identity(base), PARENT)
+        control = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        options = ((0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 2), (3, 0), (3, 2))
+        for slot, (scout, guard) in zip(SCOUT, options, strict=True):
+            label, v = models[slot]
+            self.assertEqual(label, f"S156 scout={scout} guard={guard}")
+            self.assertEqual(v, control + [0] * 250 + [scout, guard])
+            self.assertEqual(screen.primary(slot, base), control)
+            self.assertEqual(screen.parent_sha(slot), S156)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [196, 197], False)
 
     def test_combined_candidates(self):
         spec = screen.SERIES["combined"]

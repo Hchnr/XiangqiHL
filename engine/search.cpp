@@ -232,7 +232,7 @@ bool Search::forced_mate(const Game &g, const std::vector<Move> &moves,
 
 int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                   std::vector<Move> &pv, bool follow, int extensions,
-                  bool probe_after_evasion) {
+                  bool probe_after_evasion, bool reduced_entry) {
   const bool q = d <= 0 && opt.qsearch;
   visit(q);
   pv.clear();
@@ -376,7 +376,11 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   }
   bool improving = ply >= 2 && ply < int(static_path.size()) &&
                    estimate > static_path[ply - 2];
-  if (cut && f[IID] && d >= 3 && hint.from < 0)
+  // On entry to a reduced scout, optionally keep its remaining depth
+  // even with a cold move table or a late reply. This lasts one ply.
+  const bool guarded = reduced_entry && (model.guard_reduction == 2 ||
+                                        (model.guard_reduction == 1 && ply == 1));
+  if (cut && f[IID] && d >= 3 && hint.from < 0 && !guarded)
     --d;
   std::array<bool, 90> threatened{};
   if (moves.size() > 1 && f[Escape] && d > 0 && opt.ordering) {
@@ -554,7 +558,8 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     int full = d - 1 + int(extend || (forks && !victim));
     auto child_score = [&](int depth, int upper) {
       return -solve(g, depth, ply + 1, -upper, -alpha, child,
-                    follow && m == last, extensions - int(extend), probe_reply);
+                    follow && m == last, extensions - int(extend), probe_reply,
+                    depth < full);
     };
     bool reducible =
         late && ply > 0 && !checked && !gives && !victim && !extend;
@@ -567,7 +572,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
         !checked && !gives && !victim && !protected_move && !extend &&
         std::abs(alpha) < 20000)
       reduction = 1;
-    if (reducible) {
+    if (reducible && !guarded) {
       if (d >= 3 && o[LMR] && index > o[LateStart])
         reduction = 1 + (o[LMR] == 2 && d >= 5 && index > 12);
       if (f[Reduce] && d >= 2 && index > 4 && !protected_move)
@@ -580,7 +585,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     // Probe unpromising captures at reduced depth. Checking moves and
     // replies on the last destination always keep their full search.
     const int mode = model.selectivity[CaptureReduction];
-    if (mode && late && victim && d >= 2 && !checked && !gives && !extend &&
+    if (mode && !guarded && late && victim && d >= 2 && !checked && !gives && !extend &&
         !protected_move && m.to != prev && std::abs(alpha) < 20000 &&
         opt.ordering && opt.multi == 1 &&
         (ply || (mode == 2 && stats.depth && d >= 3))) {
@@ -594,12 +599,13 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     if (reduction)
       s = child_score(full - reduction, alpha + 1);
     if (!reduction || s > alpha) {
-      // Probe only unreduced root alternatives after two completed depths.
+      // Probe unreduced alternatives after two completed depths.
       // Finish an improving move's re-search before adding it to working.
-      const bool root_probe = !ply && model.root_pvs && !reduction &&
-                              stats.depth >= 2 && opt.multi == 1 &&
-                              opt.ordering && std::abs(alpha) < 20000;
-      if (late && (o[PVS] || root_probe) && d > 0 && alpha > -infinity &&
+      const bool eligible = !ply ? model.root_pvs
+                                 : model.scout_depth && d >= model.scout_depth;
+      const bool scout = eligible && !reduction && stats.depth >= 2 &&
+                         opt.multi == 1 && opt.ordering && std::abs(alpha) < 20000;
+      if (late && (o[PVS] || scout) && d > 0 && alpha > -infinity &&
           beta > alpha + 1) {
         s = child_score(full, alpha + 1);
         if (s > alpha && s < beta)
