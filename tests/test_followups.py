@@ -1,5 +1,6 @@
-"""S84–87 use their own families and the frozen S70, with R595 as anchor."""
+"""Frozen opponents, independent retests and direct comparisons against R595."""
 
+import gzip
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,10 +10,18 @@ from bench.archive import digest, encoded
 from hl.layout import SIZE
 from learn.model import engine, identity
 from tune import challenge, retest, screen
-from tune.openings import DIRECT225_SHA, FOLLOWUP_SHA, FOLLOWUP_SIZES, PROBE_SHA, SHA
+from tune.openings import (
+    DIRECT225_SHA,
+    FOLLOWUP_SHA,
+    FOLLOWUP_SIZES,
+    PROBE_SHA,
+    RESIDUAL_SHA,
+    SHA,
+)
 from tune.recipes import (
     FOLLOWUPS,
     PARENT,
+    RESIDUAL,
     S46,
     S70,
     S156,
@@ -26,6 +35,71 @@ from tune.recipes import (
 
 
 class Followups(unittest.TestCase):
+    def residual(self):
+        spec = screen.SERIES["residual"]
+        base, models = spec.models()
+        pools = {
+            k: [dict(family_id=f"{k}{i}") for i in range(n)]
+            for k, n in spec.sizes.items()
+        }
+        return pools, base, models
+
+    def test_residual_opponents_and_blocks(self):
+        spec = screen.SERIES["residual"]
+        pools, base, models = self.residual()
+        parent = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(list(models), list(range(229, 237)))
+        self.assertEqual(spec.sizes, screen.SERIES["relabel"].sizes)
+        self.assertNotEqual(spec.sha, screen.pool_sha(228))
+        self.assertEqual(screen.parent_sha(228), S156)
+        self.assertEqual(retest.slate("residual"), (RESIDUAL, (0, 4)))
+        scores = {}
+        for slot, (_, v) in models.items():
+            self.assertEqual(screen.pool_sha(slot), RESIDUAL_SHA)
+            self.assertEqual(screen.parent_sha(slot), S225)
+            self.assertEqual(len(v), len(parent))
+            self.assertNotEqual(v, parent)
+            tasks = screen.jobs(pools, slot, v, base)
+            self.assertTrue(all(t[2] == parent for t in tasks[:64]))
+            self.assertTrue(all(t[2] == base for t in tasks[64:]))
+            scores[slot] = dict(
+                passed=True, screen=dict(score=0.6), anchor=dict(score=0.5)
+            )
+        self.assertEqual(retest.allocate(scores, group="residual"), {229: 0, 230: 4})
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            retest.allocate(scores, group="relabel")
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [228, 229], False)
+
+    def test_residual_retest_parent(self):
+        pools, base, models = self.residual()
+        slot, block = 236, 4
+        v = models[slot][1]
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(retest, "load_series", return_value=(pools, base, models)),
+            patch.object(retest, "verify_record", return_value=dict(passed=True)),
+            patch.object(retest, "run_block") as play,
+        ):
+            root = Path(tmp)
+            pilot = root / f"pilot{slot}.gz"
+            pilot.write_bytes(gzip.compress(b"{}"))
+            selection = root / "refinements.json"
+            cfg = dict(
+                pools=RESIDUAL_SHA, pilots={slot: digest(pilot)}, blocks={slot: block}
+            )
+            selection.write_bytes(encoded(dict(cfg, parent=S156)))
+            with self.assertRaisesRegex(ValueError, "verified selection"):
+                retest.run(root, slot, None, block=block)
+            play.assert_not_called()
+            selection.write_bytes(encoded(dict(cfg, parent=S225)))
+            retest.run(root, slot, None, block=block)
+            _, config, ops, candidate, opponent, _ = play.call_args.args
+            self.assertEqual((config["parent"], identity(opponent)), (S225, S225))
+            self.assertEqual((config["pools"], config["nodes"]), (RESIDUAL_SHA, 4000))
+            self.assertEqual((ops, candidate), (pools["retest"][256:], v))
+
     def test_direct_baseline_uses_the_unused_block(self):
         base, candidates = probe_variants()
         ops = [{"family_id": str(i)} for i in range(1024)]

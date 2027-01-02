@@ -42,6 +42,8 @@ from tune.openings import (
     PROBE_SIZES,
     RELABEL_SHA,
     RELABEL_SIZES,
+    RESIDUAL_SHA,
+    RESIDUAL_SIZES,
     RETREAT_SHA,
     RETREAT_SIZES,
     SCALE_SHA,
@@ -70,6 +72,7 @@ from tune.recipes import (
     PHASE,
     PROBES,
     RELABEL,
+    RESIDUAL,
     RETREAT,
     SCALE,
     SCOUT,
@@ -89,6 +92,7 @@ from tune.recipes import (
     primary,
     probe_variants,
     relabel_variants,
+    residual_variants,
     retreat_variants,
     scale_variants,
     scout_variants,
@@ -125,6 +129,7 @@ SERIES = {
     "retreat": Series(RETREAT, RETREAT_SHA, RETREAT_SIZES, retreat_variants),
     "wing": Series(WING, WING_SHA, WING_SIZES, wing_variants),
     "relabel": Series(RELABEL, RELABEL_SHA, RELABEL_SIZES, relabel_variants),
+    "residual": Series(RESIDUAL, RESIDUAL_SHA, RESIDUAL_SIZES, residual_variants),
 }
 
 

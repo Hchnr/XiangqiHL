@@ -28,8 +28,10 @@ SCOUT = range(197, 205)
 RETREAT = range(205, 213)
 WING = range(213, 221)
 RELABEL = range(221, 229)
+RESIDUAL = range(229, 237)
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
+V11 = SIZE + 8 + 588 + 225 + 1
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -45,6 +47,8 @@ def read(path, expected, size=SIZE):
 
 
 def parent_sha(slot):
+    if slot in RESIDUAL:
+        return S225
     if slot in S156_SLOTS:
         return S156
     if slot in S70_SLOTS:
@@ -53,8 +57,10 @@ def parent_sha(slot):
 
 
 def primary(slot, base):
+    if slot in RESIDUAL:
+        return read("models/dev595/s225.txt", S225, V11)
     if slot in S156_SLOTS:
-        return read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        return read("models/dev595/s156.txt", S156, V11)
     if slot < NEXT:
         return base
     if slot in S70_SLOTS:
@@ -663,6 +669,12 @@ RELABEL_WEIGHTS = {
 }
 
 
+def _steps(parent, fitted, factors):
+    delta = [b - a for a, b in zip(parent, fitted, strict=True)]
+    for factor in factors:
+        yield factor, [a + round(factor * d) for a, d in zip(parent, delta, strict=True)]
+
+
 def relabel_variants():
     """S221–228 scale two threat evaluations fitted to S156 search differences."""
     base = read("models/hl600/selected.txt", PARENT)
@@ -670,10 +682,30 @@ def relabel_variants():
     out = []
     for name, sha in RELABEL_FITS.items():
         fitted = read(f"models/dev595/{name}.txt", sha, len(parent))
-        delta = [b - a for a, b in zip(parent, fitted, strict=True)]
-        if any(d and i not in RELABEL_WEIGHTS for i, d in enumerate(delta)):
+        if any(a != fitted[i] and i not in RELABEL_WEIGHTS for i, a in enumerate(parent)):
             raise ValueError(f"unexpected coefficient outside THREATS in {name}")
-        for factor in (1, 0.5, 0.25, 1.5):
-            v = [a + round(factor * d) for a, d in zip(parent, delta, strict=True)]
+        for factor, v in _steps(parent, fitted, (1, 0.5, 0.25, 1.5)):
             out.append((f"S156 {name} x {factor}", v))
     return base, dict(zip(RELABEL, out, strict=True))
+
+
+# S225 residual corrections. Retain each fit at its original step and half
+# strength, plus a larger step for both of the contact-based fits.
+RESIDUAL_FITS = {
+    "res_contact": "40f96e1fd40180ccd57e22d5273f0f1eeabd622e110877baeefac7d00f8d689e",
+    "res_tactical": "128a295d4bdc2ba748011a7f4f351ea9d0a9687daf557989951938f845e13520",
+    "res_square": "bf8c8e8bfeff9daff020c9996f5e8fd13cf4499318ea96a2267ecea735ba2f08",
+}
+
+
+def residual_variants():
+    """S229–236 apply three independent fits to S225 at fixed step sizes."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(RESIDUAL.start, base)
+    trials = []
+    for name, sha in RESIDUAL_FITS.items():
+        fitted = read(f"models/dev595/{name}.txt", sha, V11)
+        factors = (1, 0.5) if name == "res_square" else (1, 0.5, 1.5)
+        for factor, v in _steps(parent, fitted, factors):
+            trials.append((f"S225 {name} x {factor}", v))
+    return base, dict(zip(RESIDUAL, trials, strict=True))
