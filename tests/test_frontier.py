@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +22,8 @@ from tune.recipes import (
     PAIRED,
     PARENT,
     PHASE,
+    RELABEL,
+    RELABEL_WEIGHTS,
     RETREAT,
     S70,
     S156,
@@ -46,10 +49,54 @@ class Frontier(unittest.TestCase):
                 key = identity(v + [0] * (v15 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), WING.stop)
+        self.assertEqual(len(seen), RELABEL.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    @unittest.skipUnless(find_spec("numpy"), "training columns require NumPy")
+    def test_relabel_offsets(self):
+        from hl.layout import EXTRA, PRIOR, W
+        from tune.relations import THREATS
+
+        self.assertEqual(
+            RELABEL_WEIGHTS,
+            {W + j if j < PRIOR - W else EXTRA + j - (PRIOR - W) for j in THREATS},
+        )
+
+    def test_relabel_candidates(self):
+        spec = screen.SERIES["relabel"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(range(221, 229)))
+        self.assertEqual(retest.slate("relabel"), (RELABEL, (0, 4)))
+        self.assertEqual(spec.sizes, screen.SERIES["wing"].sizes)
+        self.assertNotEqual(spec.sha, screen.SERIES["wing"].sha)
+        self.assertEqual(identity(base), PARENT)
+        control = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        for first, name in ((221, "root_huber"), (225, "root_clip")):
+            path = Path(f"models/dev595/{name}.txt")
+            fitted = list(map(int, path.read_text().split()))
+            self.assertEqual(models[first][1], fitted)
+            for slot, k in enumerate((1, 0.5, 0.25, 1.5), first):
+                label, v = models[slot]
+                self.assertEqual(label, f"S156 {name} x {k}")
+                self.assertEqual(screen.primary(slot, base), control)
+                self.assertEqual(screen.parent_sha(slot), S156)
+                for i, (a, b, w) in enumerate(zip(control, fitted, v, strict=True)):
+                    delta = round(k * (b - a)) if i in RELABEL_WEIGHTS else 0
+                    self.assertEqual(w, a + delta)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [220, 221], False)
+
+        def changed(path, *args):
+            v = read(path, *args)
+            if Path(path).stem == "root_clip":
+                v[SIZE + 7] += 1
+            return v
+
+        with patch("tune.recipes.read", side_effect=changed):
+            with self.assertRaisesRegex(ValueError, "outside THREATS in root_clip"):
+                spec.models()
 
     def test_wing_candidates(self):
         spec = screen.SERIES["wing"]
