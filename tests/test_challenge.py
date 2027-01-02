@@ -18,6 +18,7 @@ from tune.openings import (
     RETREAT_SHA,
     SCALE_SHA,
     SCOUT_SHA,
+    WING_SHA,
 )
 from tune.recipes import probe_variants
 
@@ -88,6 +89,7 @@ class Challenge(unittest.TestCase):
             (197, 14, "scout", SCOUT_SHA, "S156", 11),
             (205, 11, "retreat", RETREAT_SHA, "S156", 11),
             (211, 13, "retreat", RETREAT_SHA, "S156", 11),
+            (213, 15, "wing", WING_SHA, "S156", 11),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.

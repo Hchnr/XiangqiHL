@@ -50,6 +50,8 @@ from tune.openings import (
     SIZES,
     WINDOW_SHA,
     WINDOW_SIZES,
+    WING_SHA,
+    WING_SIZES,
 )
 from tune.recipes import (
     BALANCE,
@@ -69,6 +71,7 @@ from tune.recipes import (
     SCALE,
     SCOUT,
     WINDOW,
+    WING,
     balance_variants,
     combined_variants,
     context_variants,
@@ -87,6 +90,7 @@ from tune.recipes import (
     scout_variants,
     variants,
     window_variants,
+    wing_variants,
 )
 
 
@@ -115,6 +119,7 @@ SERIES = {
     "combined": Series(COMBINED, COMBINED_SHA, COMBINED_SIZES, combined_variants),
     "scout": Series(SCOUT, SCOUT_SHA, SCOUT_SIZES, scout_variants),
     "retreat": Series(RETREAT, RETREAT_SHA, RETREAT_SIZES, retreat_variants),
+    "wing": Series(WING, WING_SHA, WING_SIZES, wing_variants),
 }
 
 

@@ -27,6 +27,7 @@ from tune.recipes import (
     SCALE,
     SCOUT,
     WINDOW,
+    WING,
     frontier_variants,
     read,
 )
@@ -34,21 +35,56 @@ from tune.recipes import (
 
 class Frontier(unittest.TestCase):
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v14 is a no-op. Reject such duplicates.
-        v14 = SIZE + 8 + 588 + 225 + 1 + 75 + 175 + 2
+        # Padding older model formats to v15 is a no-op. Reject such duplicates.
+        v15 = SIZE + 8 + 588 + 225 + 1 + 75 + 175 + 2 + 16
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                self.assertLessEqual(len(v), v14)
-                key = identity(v + [0] * (v14 - len(v)))
+                self.assertLessEqual(len(v), v15)
+                key = identity(v + [0] * (v15 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), RETREAT.stop)
+        self.assertEqual(len(seen), WING.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_wing_candidates(self):
+        spec = screen.SERIES["wing"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(range(213, 221)))
+        self.assertEqual(retest.slate("wing"), (WING, (0, 4)))
+        self.assertEqual(spec.sizes, screen.SERIES["retreat"].sizes)
+        self.assertNotEqual(spec.sha, screen.SERIES["retreat"].sha)
+        self.assertEqual(identity(base), PARENT)
+        control = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        _, paired = screen.paired_variants()
+        _, phase = screen.phase_variants()
+        sources = {156: control, 174: paired[174][1], 182: phase[182][1]}
+        fitted = list(map(int, Path("models/dev595/wing.txt").read_text().split()))
+        self.assertEqual(models[213][1], fitted)
+        steps = (1, 0.5, 1.5, 2, 1, 1.5, 1, 1)
+        for slot, step in zip(WING, steps, strict=True):
+            source = {219: 174, 220: 182}.get(slot, 156)
+            name = "advisor" if slot in (217, 218) else "wing"
+            label, v = models[slot]
+            self.assertEqual(label, f"S{source} {name} x {step}")
+            self.assertEqual(screen.primary(slot, base), control)
+            self.assertEqual(screen.parent_sha(slot), S156)
+            prefix = sources[source]
+            self.assertEqual(v[:-16], prefix + [0] * (len(control) + 252 - len(prefix)))
+            table = [round(step * x) for x in fitted[-16:]]
+            if name == "advisor":
+                table[8:] = [0] * 8
+            self.assertEqual(v[-16:], table)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [212, 213], False)
+        phase[182][1].pop()
+        with patch("tune.recipes.phase_variants", return_value=(base, phase)):
+            with self.assertRaisesRegex(ValueError, "source length for S182"):
+                spec.models()
 
     def test_retreat_candidates(self):
         spec = screen.SERIES["retreat"]
