@@ -13,7 +13,7 @@ from hl.tensors import features
 from learn.model import engine, identity
 from tools.confirm600 import model_bytes
 from tune.pooled import archives, training_shards
-from tune.recipes import S156, read
+from tune.recipes import S156, V15, read
 from tune.relations import COMBINED, MATERIAL, TACTICAL, columns
 
 PROFILES = {
@@ -30,6 +30,13 @@ def parent():
 
 def stable_leaf(search, base, game, move):
     """Return root-side score and Red's features, restoring the real history."""
+    row = leaf_terms(search, base, game, move)
+    return None if row is None else row[:3]
+
+
+def leaf_terms(search, base, game, move):
+    """Also expose the root-relative tempo, absent from the raw features."""
+    tempo = base[V15] if len(base) == V15 + 1 else 0
     search.clear()
     result = search.run(game, nodes=16000, depth=DEPTH, force=move)
     score, pv, exact = result["lines"][0]
@@ -43,12 +50,17 @@ def stable_leaf(search, base, game, move):
     if (
         game.verdict()[0] == "*"
         and not game.state()[3]
-        and sign * xq.model_score(game, base) == score
+        and sign * (xq.model_score(game, base) + tempo) == score
     ):
-        row = score, np.array(features(game), dtype=np.int16), xq.balance_indices(game)
+        row = (
+            score,
+            np.array(features(game), dtype=np.int16),
+            xq.balance_indices(game),
+            sign * tempo,
+        )
     game.pop()
     if row is not None:
-        # Re-enter quiescence with a fresh horizon. S156 doesn't extend a
+        # Re-enter quiescence with a fresh horizon. These models don't extend a
         # forced root move. Reject a leaf that only stopped due to QDepth.
         search.clear()
         again = search.run(game, nodes=16000, depth=1, force=pv[-1])

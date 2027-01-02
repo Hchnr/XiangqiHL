@@ -7,6 +7,30 @@ from learn.model import engine
 
 @unittest.skipUnless(find_spec("numpy"), "requires NumPy")
 class PairedLeaves(unittest.TestCase):
+    def test_signed_tempo_is_outside_leaf_features(self):
+        from hl.layout import EXTRA, PRIOR, SOURCE, W
+        from tune.paired import leaf_terms
+        from tune.recipes import V11
+        from tune.relabel import reference_model
+
+        base = reference_model("S259")
+        search = engine(base)
+        weights = base[W:PRIOR] + base[EXTRA:SOURCE]
+        balance = base[V11 - 226 : V11 - 1]
+        game = xq.Game()
+        for side, odd, even in ((1, "a0a1", "b2b6"), (-1, "a6a5", "f9e8")):
+            if side < 0:
+                game.push("b0c2")
+            state = game.state()
+            for move, bonus in ((odd, -24), (even, 24)):
+                row = leaf_terms(search, base, game, move)
+                self.assertIsNotNone(row)
+                score, features, (red, black), tempo = row
+                self.assertEqual(tempo, bonus)
+                static = int(features @ weights) + balance[red] - balance[black]
+                self.assertEqual(score, side * static + bonus)
+                self.assertEqual(game.state(), state)
+
     def test_restore_history_and_repeat_forced_scores(self):
         from tune.paired import parent, replay, stable_leaf
 

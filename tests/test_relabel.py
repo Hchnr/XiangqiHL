@@ -215,6 +215,20 @@ class Relabel(unittest.TestCase):
             first.run.call_args_list[2].kwargs, dict(nodes=96000, depth=7, force="h2e2")
         )
 
+    def test_s259_black_root_with_opposite_leaf_parity(self):
+        from hl.layout import EXTRA, PRIOR, SOURCE, W
+        from learn.model import engine
+        from tune.relabel import probe, reference_model
+
+        base = reference_model("S259")
+        history = "b0c2 b9c7 h0g2 h9g7 a3a4".split()
+        scores, delta, adjustment = probe(engine(base), base, history)
+        # The first line ends with Black to move, the second with Red.
+        # Both have matched balance indices. Each tempo is root-relative.
+        self.assertEqual(adjustment, 24 - (-24))
+        weights = base[W:PRIOR] + base[EXTRA:SOURCE]
+        self.assertEqual(int(delta @ weights) + adjustment, scores[2] - scores[3])
+
     def test_held_budget_only_changes_move_selection(self):
         from multiprocessing.dummy import Pool
         from unittest.mock import Mock

@@ -13,17 +13,17 @@ import numpy as np
 import xq_native as xq
 
 from bench.archive import digest, durable, encoded
-from hl.layout import EXTRA, PRIOR, SIZE, SOURCE, W
+from hl.layout import EXTRA, PRIOR, SOURCE, W
 from learn.model import engine, identity
 from tools.confirm600 import model_bytes
-from tune.paired import parent, stable_leaf
+from tune.paired import leaf_terms, parent
 from tune.pooled import archives, training_shards
-from tune.recipes import S156, S225, read
+from tune.recipes import S156, S225, S259, V11, V15, read
 from tune.relations import MATERIAL, TACTICAL, THREATS, columns
 
 ROOT, DEPTH, CAP = 4000, 7, 96000
 PROFILES = ("root_huber", "root_clip")
-REFERENCES = {"S156": S156, "S225": S225}
+REFERENCES = {"S156": S156, "S225": S225, "S259": S259}
 # Leave the six flags per target piece fixed in the contact-only correction.
 CONTACT = THREATS - columns([], [(546, 588)])
 RESIDUAL_PROFILES = {
@@ -41,7 +41,7 @@ def reference_model(reference):
     return read(
         f"models/dev595/{reference.lower()}.txt",
         REFERENCES[reference],
-        SIZE + 8 + 588 + 225 + 1,
+        V15 + 1 if reference == "S259" else V11,
     )
 
 
@@ -113,16 +113,18 @@ def probe(search, base, history):
         assert pv[0] == move
         if not exact or result["depth"] != DEPTH or abs(score) >= 1650:
             return None
-        leaf = stable_leaf(search, base, game, move)
+        leaf = leaf_terms(search, base, game, move)
         assert game.state() == original
         if leaf is None:
             return None
         deep.append(score)
         leaves.append(leaf)
-    (a, fa, (ra, ba)), (b, fb, (rb, bb)) = leaves
+    (a, fa, (ra, ba), ta), (b, fb, (rb, bb), tb) = leaves
     sign = -1 if len(history) % 2 else 1
-    table = base[-226:-1]
-    adj = sign * (table[ra] - table[ba] - table[rb] + table[bb])
+    # Balance indices are red-relative and precede the v11 root scout flag.
+    # The tempo terms already use the root player's perspective.
+    table = base[V11 - 226 : V11 - 1]
+    adj = sign * (table[ra] - table[ba] - table[rb] + table[bb]) + ta - tb
     return [*deep, a, b], sign * (fa - fb), adj
 
 
