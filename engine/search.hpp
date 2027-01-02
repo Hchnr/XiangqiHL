@@ -1,6 +1,7 @@
 #pragma once
 #include "model.hpp"
 #include <chrono>
+#include <deque>
 #include <limits>
 namespace xq {
 constexpr int win = 30000, infinity = 32000;
@@ -69,6 +70,11 @@ private:
   Clock::time_point stop;
   std::vector<Move> previous;
   std::vector<Line> working;
+  // Adding a deeper ply must preserve references in active parent calls.
+  struct Scratch {
+    std::vector<Move> moves, child;
+  };
+  std::deque<Scratch> scratch;
   void visit(bool q);
   bool forced_mate(const Game &, const std::vector<Move> &, std::vector<Move> &);
   int solve(Game &, int depth, int ply, int alpha, int beta,

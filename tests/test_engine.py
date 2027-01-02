@@ -142,6 +142,27 @@ class Engine(unittest.TestCase):
             s = e.run(g, depth=1, force=moves[-1])["lines"][0][0]
             self.assertEqual(s, -value + ((value > 0) - (value < 0)))
 
+    def test_reuse_after_interruption(self):
+        model = list(map(int, Path("models/dev595/s259.txt").read_text().split()))
+        reused = Search()
+        reused.configure(model)
+        for fen, limits in (
+            (START, dict(nodes=32000)),
+            (C, dict(nodes=1, force="b3b7")),
+            (B, dict(nodes=511, multi=3)),
+            (A, dict(nodes=2048, table=False)),
+            (START, dict(nodes=2039, qsearch=False)),
+        ):
+            # Clearing drops the table and history but retains buffer capacity.
+            reused.clear()
+            fresh = Search()
+            fresh.configure(model)
+            game = Game(fen)
+            report = reused.run(game, **limits)
+            self.assertEqual(report, fresh.run(game, **limits))
+            for _, pv, _ in report["lines"]:
+                play(fen, pv)  # No stale tail from a longer line may survive.
+
     def test_node_limits(self):
         e = Search()
         for n in (1, 2000, 32000):

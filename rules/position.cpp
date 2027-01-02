@@ -375,6 +375,12 @@ bool Position::attacked_after(Move m, Side victim) const {
 
 std::vector<Move> Position::legal(Side mover) const {
   std::vector<Move> moves;
+  legal(mover, moves);
+  return moves;
+}
+
+void Position::legal(Side mover, std::vector<Move> &moves) const {
+  moves.clear();
   moves.reserve(64);
   generate_side<false>(*this, mover, [&](Move m) { moves.push_back(m); });
   // Chase analysis also calls legal() for the other side and on temporary
@@ -413,7 +419,6 @@ std::vector<Move> Position::legal(Side mover) const {
       return attacked_if_moved(*this, mover, m);
     });
   }
-  return moves;
 }
 
 bool Position::has_legal() const {
@@ -453,17 +458,29 @@ void Position::mark_threats(const std::array<int, 128> &cost,
 
 std::vector<Move> Position::tactical(bool &has_legal) const {
   std::vector<Move> moves;
+  tactical(has_legal, moves);
+  return moves;
+}
+
+void Position::tactical(bool &has_legal, std::vector<Move> &moves) const {
+  moves.clear();
   moves.reserve(12);
   generate_side<true>(*this, turn, [&](Move m) { moves.push_back(m); });
   std::erase_if(moves, [&](Move m) {
     return exposes_general(*this, turn, in_check, m);
   });
   has_legal = !moves.empty() || this->has_legal();
-  return moves;
 }
 
 std::vector<Move> Position::captures_and_checks(bool &has_legal) const {
   std::vector<Move> moves;
+  captures_and_checks(has_legal, moves);
+  return moves;
+}
+
+void Position::captures_and_checks(bool &has_legal,
+                                   std::vector<Move> &moves) const {
+  moves.clear();
   moves.reserve(12);
   const auto mask = check_mask(*this, other(turn));
   generate_side<false>(*this, turn, [&](Move m) {
@@ -478,7 +495,6 @@ std::vector<Move> Position::captures_and_checks(bool &has_legal) const {
       moves.push_back(m);
   });
   has_legal = !moves.empty() || this->has_legal();
-  return moves;
 }
 
 Position Position::after(Move m) const {
