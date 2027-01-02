@@ -8,13 +8,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from bench.archive import digest, encoded
-from hl.layout import SIZE
+from hl.layout import METHODS, SIZE, V4
 from learn.model import O, engine, identity
 from tune import retest, screen
 from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
 from tune.recipes import (
     BALANCE,
     BONUS,
+    CAPTURES,
     COMBINED,
     CONTEXT,
     FORCING,
@@ -32,6 +33,7 @@ from tune.recipes import (
     S156,
     S225,
     S244,
+    S259,
     SCALE,
     SCOUT,
     TEMPO,
@@ -158,6 +160,27 @@ class Frontier(unittest.TestCase):
             self.assertEqual(screen.parent_sha(i), S225)
         with self.assertRaisesRegex(ValueError, "mixed opening pools"):
             screen.run(None, None, [252, 253], False)
+
+    def test_capture_history_and_fork_checks(self):
+        spec = screen.SERIES["captures"]
+        base, models = spec.models()
+        parent = read("models/dev595/s259.txt", S259, V15 + 1)
+        self.assertEqual(parent, screen.qdepth_variants()[1][259][1])
+        self.assertEqual(retest.slate("captures"), (CAPTURES, (0, 4)))
+        self.assertEqual(list(models), list(range(261, 269)))
+        settings = list(product((12, 13), (0, 1), (0, 1), (1,)))[1:]
+        settings.append((13, 0, 0, 2))
+        for i, (probe, reduce, history, count) in zip(CAPTURES, settings, strict=True):
+            expected = parent.copy()
+            expected[SIZE + 3] = count
+            expected[SIZE + 4] = probe
+            expected[SIZE + 6] = reduce
+            expected[V4 + METHODS.index("capturehistory")] = history
+            self.assertEqual(models[i][1], expected)
+            self.assertEqual(screen.parent_sha(i), S259)
+            self.assertEqual(screen.primary(i, base), parent)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [260, 261], False)
 
     def test_frozen_relabel_winner(self):
         saved = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)

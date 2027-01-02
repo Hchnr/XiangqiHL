@@ -6,6 +6,7 @@ from learn.model import engine, identity
 from tune.openings import PROBE_SHA, PROBE_SIZES, SHA
 from tune.recipes import (
     BONUS,
+    CAPTURES,
     FOLLOWUPS,
     NEXT,
     PARENT,
@@ -257,7 +258,7 @@ class FixedOpponent(unittest.TestCase):
         with Path("bench/dev595.csv").open(newline="") as f:
             rows = list(csv.DictReader(f))
         self.assertEqual(len(rows), len(recipes))
-        self.assertEqual(sum(int(row["plies"]) for row in rows), 6105921)
+        self.assertEqual(sum(int(row["plies"]) for row in rows), 6301636)
         self.assertEqual(
             {row["id"] for row in rows[PROBES.start :] if int(row["passed"])},
             {
@@ -303,6 +304,8 @@ class FixedOpponent(unittest.TestCase):
                 "S258",
                 "S259",
                 "S260",
+                "S266",
+                "S268",
             },
         )
         for i, row in enumerate(rows):
@@ -310,7 +313,9 @@ class FixedOpponent(unittest.TestCase):
             self.assertEqual(row["model_sha256"], identity(recipes[i][1]))
             self.assertEqual(row["setting"], recipes[i][0])
             opponent = (
-                "S244"
+                "S259"
+                if i in CAPTURES
+                else "S244"
                 if i in BONUS
                 else "S225"
                 if i in S225_SLOTS

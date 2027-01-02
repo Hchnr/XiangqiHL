@@ -22,6 +22,8 @@ from tune.openings import (
     BALANCE_SIZES,
     BONUS_SHA,
     BONUS_SIZES,
+    CAPTURES_SHA,
+    CAPTURES_SIZES,
     COMBINED_SHA,
     COMBINED_SIZES,
     CONTEXT_SHA,
@@ -66,6 +68,7 @@ from tune.openings import (
 from tune.recipes import (
     BALANCE,
     BONUS,
+    CAPTURES,
     COMBINED,
     CONTEXT,
     FOLLOWUPS,
@@ -89,6 +92,7 @@ from tune.recipes import (
     WING,
     balance_variants,
     bonus_variants,
+    capture_variants,
     combined_variants,
     context_variants,
     followup_variants,
@@ -145,6 +149,7 @@ SERIES = {
     "tempo": Series(TEMPO, TEMPO_SHA, TEMPO_SIZES, tempo_variants),
     "bonus": Series(BONUS, BONUS_SHA, BONUS_SIZES, bonus_variants),
     "qdepth": Series(QDEPTH, QDEPTH_SHA, QDEPTH_SIZES, qdepth_variants),
+    "captures": Series(CAPTURES, CAPTURES_SHA, CAPTURES_SIZES, capture_variants),
 }
 
 
