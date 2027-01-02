@@ -11,6 +11,7 @@ from bench.archive import encoded
 from tune import challenge, retest, timed
 from tune.openings import (
     BONUS_SHA,
+    CAPTURES_SHA,
     COMBINED_SHA,
     FOLLOWUP_SHA,
     FRONTIER_SHA,
@@ -100,6 +101,7 @@ class Challenge(unittest.TestCase):
             (237, 16, "tempo", TEMPO_SHA, "S225", 11),
             (245, 16, "bonus", BONUS_SHA, "S244", 16),
             (253, 16, "qdepth", QDEPTH_SHA, "S225", 11),
+            (261, 16, "captures", CAPTURES_SHA, "S259", 16),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.
@@ -149,9 +151,9 @@ class Challenge(unittest.TestCase):
                     getattr(challenge, opponent),
                 )
                 self.assertEqual(manifest["pools"], pool_id)
-                if group == "qdepth":
-                    # The preceding series also used v16 candidates but a
-                    # different parent. Never resume with its opponent.
+                if group in ("qdepth", "captures"):
+                    # S244 and S259 even advertise the same UCI model version.
+                    # The manifest must still bind the exact opponent.
                     path = args[1] / "manifest.json"
                     original = path.read_bytes()
                     path.write_bytes(encoded(dict(manifest, parent=challenge.S244)))

@@ -34,6 +34,7 @@ RESIDUAL = range(229, 237)
 TEMPO = range(237, 245)
 BONUS = range(245, 253)
 QDEPTH = range(253, 261)
+CAPTURES = range(261, 269)
 S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -54,6 +55,8 @@ def read(path, expected, size=SIZE):
 
 
 def parent_sha(slot):
+    if slot in CAPTURES:
+        return S259
     if slot in BONUS:
         return S244
     if slot in S225_SLOTS:
@@ -66,6 +69,8 @@ def parent_sha(slot):
 
 
 def primary(slot, base):
+    if slot in CAPTURES:
+        return read("models/dev595/s259.txt", S259, V15 + 1)
     if slot in BONUS:
         return read("models/dev595/s244.txt", S244, V15 + 1)
     if slot in S225_SLOTS:
@@ -760,3 +765,28 @@ def qdepth_variants():
                 label = f"S225 tempo={bonus} qdepth={depth} qcount={count}"
                 trials.append((label, v))
     return base, dict(zip(QDEPTH, trials, strict=True))
+
+
+def capture_variants():
+    """S261–268 test capture history, reductions and extended fork checks."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(CAPTURES.start, base)
+    trials = []
+    # The eighth corner of this grid is the unchanged S259. Instead, pair
+    # the extra fork checks with the third-ply capture exception from S260.
+    for probe in (12, 13):
+        for reduction in (0, 1):
+            for history in (0, 1):
+                if (probe, reduction, history) == (12, 0, 0):
+                    continue
+                v = parent.copy()
+                v[SIZE + 4] = probe
+                v[SIZE + 6] = reduction
+                v[V4 + METHODS.index("capturehistory")] = history
+                label = f"S259 probe={probe} capture_reduction={reduction} capturehistory={history}"
+                trials.append((label, v))
+    extra = parent.copy()
+    extra[SIZE + 4] = 13
+    extra[SIZE + 3] = 2
+    trials.append(("S259 probe=13 qcount=2", extra))
+    return base, dict(zip(CAPTURES, trials, strict=True))
