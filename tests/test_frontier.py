@@ -27,6 +27,7 @@ from tune.recipes import (
     PHASE,
     PROTECT,
     QDEPTH,
+    QFILTER,
     RELABEL,
     RELABEL_WEIGHTS,
     RETREAT,
@@ -49,6 +50,29 @@ from tune.recipes import (
 
 
 class Frontier(unittest.TestCase):
+    def test_quiescence_filter_grid(self):
+        spec = screen.SERIES["qfilter"]
+        base, models = spec.models()
+        parent = read("models/dev595/s259.txt", S259, V16)
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(retest.slate("qfilter"), (QFILTER, (0, 4)))
+        self.assertEqual(list(models), list(range(279, 287)))
+        indices = [V4 + METHODS.index(k) for k in ("qreject", "qsafety", "qfutility")]
+        indices.append(O["delta"])
+        self.assertEqual([parent[i] for i in indices], [1, 0, 1, 50])
+        for slot in QFILTER:
+            mask = slot - 278 if slot < 286 else 1
+            expected = parent.copy()
+            for bit, index in enumerate(reversed(indices[:3])):
+                expected[index] ^= (mask >> bit) & 1
+            if slot == 286:
+                expected[O["delta"]] = 0
+            self.assertEqual(models[slot][1], expected)
+            self.assertEqual(screen.parent_sha(slot), S259)
+            self.assertEqual(screen.primary(slot, base), parent)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [278, 279], False)
+
     def test_root_reduction_grid(self):
         spec = screen.SERIES["rootreduction"]
         base, models = spec.models()

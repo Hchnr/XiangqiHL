@@ -50,6 +50,8 @@ from tune.openings import (
     PROTECT_SIZES,
     QDEPTH_SHA,
     QDEPTH_SIZES,
+    QFILTER_SHA,
+    QFILTER_SIZES,
     RELABEL_SHA,
     RELABEL_SIZES,
     RESIDUAL_SHA,
@@ -90,6 +92,7 @@ from tune.recipes import (
     PROBES,
     PROTECT,
     QDEPTH,
+    QFILTER,
     RELABEL,
     RESIDUAL,
     RETREAT,
@@ -117,6 +120,7 @@ from tune.recipes import (
     probe_variants,
     protect_variants,
     qdepth_variants,
+    qfilter_variants,
     relabel_variants,
     residual_variants,
     retreat_variants,
@@ -169,6 +173,7 @@ SERIES = {
     "rootreduction": Series(
         ROOT_REDUCTION, ROOT_REDUCTION_SHA, ROOT_REDUCTION_SIZES, root_reduction_variants
     ),
+    "qfilter": Series(QFILTER, QFILTER_SHA, QFILTER_SIZES, qfilter_variants),
 }
 
 
