@@ -46,6 +46,8 @@ from tune.openings import (
     PHASE_SIZES,
     PROBE_SHA,
     PROBE_SIZES,
+    PROTECT_SHA,
+    PROTECT_SIZES,
     QDEPTH_SHA,
     QDEPTH_SIZES,
     RELABEL_SHA,
@@ -84,6 +86,7 @@ from tune.recipes import (
     PARENT,
     PHASE,
     PROBES,
+    PROTECT,
     QDEPTH,
     RELABEL,
     RESIDUAL,
@@ -109,6 +112,7 @@ from tune.recipes import (
     phase_variants,
     primary,
     probe_variants,
+    protect_variants,
     qdepth_variants,
     relabel_variants,
     residual_variants,
@@ -157,6 +161,7 @@ SERIES = {
     "continuation": Series(
         CONTINUATION, CONTINUATION_SHA, CONTINUATION_SIZES, continuation_variants
     ),
+    "protect": Series(PROTECT, PROTECT_SHA, PROTECT_SIZES, protect_variants),
 }
 
 
