@@ -27,6 +27,7 @@ from tune.recipes import (
     RETREAT,
     S70,
     S156,
+    S225,
     SCALE,
     SCOUT,
     WINDOW,
@@ -63,6 +64,10 @@ class Frontier(unittest.TestCase):
             RELABEL_WEIGHTS,
             {W + j if j < PRIOR - W else EXTRA + j - (PRIOR - W) for j in THREATS},
         )
+
+    def test_frozen_relabel_winner(self):
+        saved = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)
+        self.assertEqual(saved, screen.relabel_variants()[1][225][1])
 
     def test_relabel_candidates(self):
         spec = screen.SERIES["relabel"]
