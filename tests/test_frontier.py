@@ -12,6 +12,7 @@ from tune import retest, screen
 from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
 from tune.recipes import (
     BALANCE,
+    COMBINED,
     CONTEXT,
     FORCING,
     FORKS,
@@ -40,10 +41,39 @@ class Frontier(unittest.TestCase):
                 key = identity(v + [0] * (SIZE + 8 + 588 + 225 + 1 + 75 + 175 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), PHASE.stop)
+        self.assertEqual(len(seen), COMBINED.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_combined_candidates(self):
+        spec = screen.SERIES["combined"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(range(189, 197)))
+        self.assertEqual(retest.slate("combined"), (COMBINED, (0, 4)))
+        self.assertEqual(sum(spec.sizes.values()), 1664)
+        self.assertEqual(identity(base), PARENT)
+        control = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        _, paired = screen.paired_variants()
+        _, phase = screen.phase_variants()
+        for slot, (label, v) in models.items():
+            i, j = divmod(slot - 189, 2)
+            a, b = (174, 175, 178, 180)[i], 181 + j
+            self.assertEqual(label, f"S{a} + S{b}")
+            self.assertEqual(screen.primary(slot, base), control)
+            self.assertEqual(screen.parent_sha(slot), S156)
+            self.assertEqual(v, paired[a][1] + [0] * 75 + phase[b][1][-175:])
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [188, 189], False)
+
+        paired[174][1][-1] = 0  # The paired fit must preserve the root probe.
+        with patch("tune.recipes.paired_variants", return_value=(base, paired)):
+            with self.assertRaisesRegex(ValueError, "paired parent"):
+                spec.models()
+        phase[182][1][-176] = 1  # The combination must leave v12 scaling off.
+        with patch("tune.recipes.phase_variants", return_value=(base, phase)):
+            with self.assertRaisesRegex(ValueError, "phase parent or scale"):
+                spec.models()
 
     def test_phase_candidates(self):
         spec = screen.SERIES["phase"]

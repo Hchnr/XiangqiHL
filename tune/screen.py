@@ -20,6 +20,8 @@ from learn.run import save
 from tune.openings import (
     BALANCE_SHA,
     BALANCE_SIZES,
+    COMBINED_SHA,
+    COMBINED_SIZES,
     CONTEXT_SHA,
     CONTEXT_SIZES,
     FOLLOWUP_SHA,
@@ -47,6 +49,7 @@ from tune.openings import (
 )
 from tune.recipes import (
     BALANCE,
+    COMBINED,
     CONTEXT,
     FOLLOWUPS,
     FORCING,
@@ -61,6 +64,7 @@ from tune.recipes import (
     SCALE,
     WINDOW,
     balance_variants,
+    combined_variants,
     context_variants,
     followup_variants,
     forcing_variants,
@@ -100,6 +104,7 @@ SERIES = {
     "forks": Series(FORKS, FORK_SHA, FORK_SIZES, fork_variants),
     "paired": Series(PAIRED, PAIRED_SHA, PAIRED_SIZES, paired_variants),
     "phase": Series(PHASE, PHASE_SHA, PHASE_SIZES, phase_variants),
+    "combined": Series(COMBINED, COMBINED_SHA, COMBINED_SIZES, combined_variants),
 }
 
 
