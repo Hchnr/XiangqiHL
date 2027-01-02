@@ -1,6 +1,7 @@
-"""Learn S156 evaluation corrections from its own root moves and deeper searches."""
+"""Correct shallow leaf evaluations using a frozen model's deeper root searches."""
 
 import argparse
+from functools import partial
 from hashlib import sha256
 from itertools import islice
 from math import sqrt
@@ -12,16 +13,36 @@ import numpy as np
 import xq_native as xq
 
 from bench.archive import digest, durable, encoded
-from hl.layout import EXTRA, PRIOR, SOURCE, W
+from hl.layout import EXTRA, PRIOR, SIZE, SOURCE, W
 from learn.model import engine, identity
 from tools.confirm600 import model_bytes
 from tune.paired import parent, stable_leaf
 from tune.pooled import archives, training_shards
-from tune.recipes import S156
-from tune.relations import MATERIAL, THREATS
+from tune.recipes import S156, S225, read
+from tune.relations import MATERIAL, TACTICAL, THREATS, columns
 
 ROOT, DEPTH, CAP = 4000, 7, 96000
 PROFILES = ("root_huber", "root_clip")
+REFERENCES = {"S156": S156, "S225": S225}
+# Leave the six flags per target piece fixed in the contact-only correction.
+CONTACT = THREATS - columns([], [(546, 588)])
+RESIDUAL_PROFILES = {
+    "res_contact": (CONTACT, 0.016),
+    "res_tactical": (TACTICAL, 0.064),
+    "res_square": (set(range(350)), 0.004),
+}
+
+
+def reference_model(reference):
+    if reference == "S156":
+        return parent()
+    if reference not in REFERENCES:
+        raise ValueError(f"unknown reference: {reference}")
+    return read(
+        f"models/dev595/{reference.lower()}.txt",
+        REFERENCES[reference],
+        SIZE + 8 + 588 + 225 + 1,
+    )
 
 
 def rank(record, kind):
@@ -29,8 +50,8 @@ def rank(record, kind):
     return sha256(key.encode("ascii")).digest()
 
 
-def draw(roots):
-    """Use each temporal octile once per eight families within each split."""
+def draw(roots, *, paired=False):
+    """Rotate S156's phase assignments for S225, keeping entire families together."""
     for root, openings in roots:
         assert len(openings) == 4096
         for shard, games in training_shards(root):
@@ -42,6 +63,9 @@ def draw(roots):
             assert list(map(len, groups.values())) == [192, 32, 32]
             for name, rows in groups.items():
                 rows.sort(key=lambda r: rank(r, "draw"))
+                offsets = (0,)
+                if paired:
+                    offsets = (4,) if name == "held" else (2, 6)
                 for i in range(0, len(rows), 8):
                     block = sorted(rows[i : i + 8], key=lambda r: rank(r, "phase"))
                     for slot, r in enumerate(block):
@@ -50,9 +74,13 @@ def draw(roots):
                         )
                         moves = r["moves"]
                         choices = phases or range(len(moves)) or [0]
-                        j = choices[(2 * slot + 1) * len(choices) // 16]
-                        assert 0 <= j <= len(moves)
-                        yield name, openings[r["index"]]["moves"] + moves[:j]
+                        indices = dict.fromkeys(
+                            choices[(2 * ((slot + d) % 8) + 1) * len(choices) // 16]
+                            for d in offsets
+                        )
+                        for j in indices:
+                            assert 0 <= j <= len(moves)
+                            yield name, openings[r["index"]]["moves"] + moves[:j]
 
 
 def probe(search, base, history):
@@ -98,23 +126,23 @@ def probe(search, base, history):
     return [*deep, a, b], sign * (fa - fb), adj
 
 
-def extract(histories):
-    base = parent()
+def extract(histories, *, reference="S156"):
+    base = reference_model(reference)
     search = engine(base)
     return [row for h in histories if (row := probe(search, base, h)) is not None]
 
 
-def samples(pool, histories):
+def samples(pool, histories, *, reference="S156"):
     """Return exact deep and shallow score pairs and root-side feature differences."""
     it = iter(histories)
     blocks = iter(lambda: list(islice(it, 32)), [])
     meta, diffs, adjustments = [], [], []
-    for rows in pool.imap(extract, blocks):
+    base = reference_model(reference)
+    for rows in pool.imap(partial(extract, reference=reference), blocks):
         for scores, diff, adj in rows:
             meta.append(scores)
             diffs.append(diff)
             adjustments.append(adj)
-    base = parent()
     weights = np.asarray(base[W:PRIOR] + base[EXTRA:SOURCE])
     m = np.asarray(meta, dtype=int).reshape(-1, 4)
     x = np.asarray(diffs, dtype=np.int16).reshape(-1, len(weights))
@@ -126,18 +154,19 @@ def fit(base, meta, x, name):
     """Correct depth-three differences without altering base piece values."""
     deep = meta[:, 0] - meta[:, 1]
     shallow = meta[:, 2] - meta[:, 3]
+    group = THREATS
     if name == "root_huber":
         # One Huber IRLS step, suppressing exceptional changes in score.
         error = deep - shallow
         weights = 75 / np.maximum(75, abs(error))
         ridge = 0.016
-    elif name == "root_clip":
+    elif name == "root_clip" or name in RESIDUAL_PROFILES:
         error = np.clip(deep, -200, 200) - np.clip(shallow, -200, 200)
         weights = np.ones(len(x))
-        ridge = 0.004
+        group, ridge = RESIDUAL_PROFILES.get(name, (THREATS, 0.004))
     else:
         raise ValueError(name)
-    ids = sorted(THREATS | MATERIAL)
+    ids = sorted(group | MATERIAL)
     z = x[:, ids].astype(float)
     gram = z.T @ (z * weights[:, None])
     rhs = z.T @ (weights * error)
@@ -216,10 +245,14 @@ def _move_stats(rows, column):
     )
 
 
-def evaluate(pool, models, histories):
+def evaluate(pool, models, histories, *, reference="S156"):
     """Score fixed models on all held roots. No training filters apply."""
-    if next(iter(models), None) != "S156" or identity(models["S156"]) != S156:
-        raise ValueError("first model must be frozen S156")
+    if (
+        reference not in REFERENCES
+        or next(iter(models), None) != reference
+        or identity(models[reference]) != REFERENCES[reference]
+    ):
+        raise ValueError(f"first model must be frozen {reference}")
     if not histories:
         raise ValueError("empty held group")
     profiles = list(models.values())
@@ -245,6 +278,9 @@ def main():
     parser.add_argument("cache", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument(
+        "--residual", action="store_true", help="resample two phases and fit to S225"
+    )
     args = parser.parse_args()
     args.out.mkdir(exist_ok=True)
     if any(args.out.iterdir()):
@@ -252,17 +288,22 @@ def main():
     native = digest(Path(xq.__file__))
     manifest = {}
     groups = {"training": [], "validation": [], "held": []}
-    for split, history in draw(archives(args.cache, manifest)):
+    for split, history in draw(archives(args.cache, manifest), paired=args.residual):
         groups[split].append(history)
-    assert [len(rows) for rows in groups.values()] == [12288, 2048, 2048]
-    base = parent()
-    models = {"S156": base}
+    counts = [24573, 4095, 2048] if args.residual else [12288, 2048, 2048]
+    assert [len(rows) for rows in groups.values()] == counts
+    reference = "S225" if args.residual else "S156"
+    profiles = RESIDUAL_PROFILES if args.residual else PROFILES
+    base = reference_model(reference)
+    models = {reference: base}
     with Pool(args.workers) as pool:
         # Once the recipe is frozen, include validation in the final fit.
-        meta, x = samples(pool, groups["training"] + groups["validation"])
-        for name in PROFILES:
+        meta, x = samples(
+            pool, groups["training"] + groups["validation"], reference=reference
+        )
+        for name in profiles:
             models[name] = fit(base, meta, x, name)
-        report = evaluate(pool, models, groups["held"])
+        report = evaluate(pool, models, groups["held"], reference=reference)
     if digest(Path(xq.__file__)) != native:
         raise ValueError("native extension changed during fitting")
     report.update(
@@ -271,7 +312,7 @@ def main():
         archives=manifest,
         native=native,
     )
-    for name in PROFILES:
+    for name in profiles:
         durable(args.out / f"{name}.txt", model_bytes(models[name]))
     durable(args.out / "report.json", encoded(report))
     print(report)

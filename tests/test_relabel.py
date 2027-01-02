@@ -33,6 +33,23 @@ class Relabel(unittest.TestCase):
                 self.assertEqual(
                     [len(h) for _, h in rows[i : i + 8]], list(range(2, 17, 2))
                 )
+            # A pair samples opposite halves of the same game. The held
+            # cohort still has one root per family for its standard errors.
+            paired = list(draw([(None, openings)], paired=True))
+            expected = []
+            for split, h in rows:
+                slot = (len(h) - 2) // 2
+                for d in ((4,) if split == "held" else (2, 6)):
+                    n = 2 * ((slot + d) % 8) + 1
+                    expected.append((split, [h[0], *range(n)]))
+            self.assertEqual(paired, expected)
+            records[1]["labels"] = [(3, "phase")]
+            records[2].update(moves=[], labels=[])
+            short = list(draw([(None, openings)], paired=True))
+            self.assertEqual(
+                sorted((h[0], h[1:]) for _, h in short if h[0] in (1, 2)),
+                [(1, [0, 1, 2]), (2, [])],
+            )
             records[0]["family"] = "other"
             with self.assertRaises(AssertionError):
                 list(draw([(None, openings)]))
@@ -47,6 +64,25 @@ class Relabel(unittest.TestCase):
             m.tolist(), [[103, 96, 65, 65], [0, -22, 6, 0], [58, 85, 100, 34]]
         )
         self.assertEqual(x.shape, (3, 1017))
+
+    def test_s225_reference(self):
+        from multiprocessing.dummy import Pool
+        from tune.relabel import evaluate, parent, reference_model, samples
+
+        histories = [[], ["b0c2"], ["b2e2", "h9g7"]]
+        with Pool(1) as pool:
+            m, x = samples(pool, histories, reference="S225")
+            self.assertEqual(
+                m.tolist(), [[82, 89, 59, 59], [6, -48, 14, -41], [66, 63, 109, 83]]
+            )
+            self.assertEqual(x.shape, (3, 1017))
+            for wrong in ({"S225": parent()}, {"S156": parent()}, {}):
+                with self.assertRaisesRegex(ValueError, "frozen S225"):
+                    evaluate(pool, wrong, histories, reference="S225")
+            models = {"S225": reference_model("S225"), "same": reference_model("S225")}
+            report = evaluate(pool, models, histories, reference="S225")
+            self.assertEqual(report["reference_moves"], 0)
+            self.assertEqual(report["models"]["same"]["changed"], 0)
 
     def test_validation_keeps_unchanged_and_missing(self):
         from tune.relabel import _move_stats
@@ -83,6 +119,31 @@ class Relabel(unittest.TestCase):
             )
             self.assertEqual(fit(base, m[:, [1, 0, 3, 2]], -x, profile), v)
             self.assertLessEqual(abs(v[W + 372] - base[W + 372]), 36)
+
+    def test_s225_corrections_are_constrained(self):
+        import numpy as np
+        from hl.layout import EXTRA, W
+        from tune.relabel import RESIDUAL_PROFILES, fit, reference_model
+
+        base = reference_model("S225")
+        # Test an ordinary square, basic material, contact, target flags and
+        # pawn advance independently. Saturated gaps must clip before subtraction.
+        x = np.zeros((5, 1017), dtype=np.int16)
+        x[range(5), [10, 350, 377 + 399, 377 + 546, 377 + 611]] = 1
+        meta = np.tile([400, -100, 90, -90], (5, 1))
+        expected = {
+            "res_contact": {EXTRA + 399: 19},
+            "res_tactical": {EXTRA + j: 15 for j in (399, 546, 611)},
+            "res_square": {W + 10: 20},
+        }
+        self.assertEqual(RESIDUAL_PROFILES.keys(), expected.keys())
+        for name, changes in expected.items():
+            v = fit(base, meta, x, name)
+            self.assertEqual(
+                {i: a - b for i, (a, b) in enumerate(zip(v, base, strict=True)) if a != b},
+                changes,
+            )
+            self.assertEqual(fit(base, meta[:, [1, 0, 3, 2]], -x, name), v)
 
     def test_unique_reference_moves_and_cold_search(self):
         from unittest.mock import Mock, call
