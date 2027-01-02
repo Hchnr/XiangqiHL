@@ -181,7 +181,7 @@ def fit(base, meta, x, name):
     return v
 
 
-def _validate_block(task):
+def _validate_block(task, *, root_nodes=ROOT):
     profiles, histories = task
     players = [engine(v) for v in profiles]
     rows = []
@@ -192,11 +192,12 @@ def _validate_block(task):
         moves = []
         for search in players:
             search.clear()
-            r = search.run(g, nodes=ROOT, depth=64, multi=1)
+            r = search.run(g, nodes=root_nodes, depth=64, multi=1)
             # Use the actual selected move, including partial root rankings.
             _, pv, _ = r["lines"][0]
             if not pv or not (
-                0 < r["nodes"] <= ROOT and (r["nodes"] == ROOT or r["depth"] == 64)
+                0 < r["nodes"] <= root_nodes
+                and (r["nodes"] == root_nodes or r["depth"] == 64)
             ):
                 raise ValueError("invalid held root search")
             moves.append(pv[0])
@@ -245,12 +246,18 @@ def _move_stats(rows, column, baseline=0):
     )
 
 
-def evaluate(pool, models, histories, *, reference="S156", baseline=None):
+def evaluate(
+    pool, models, histories, *, reference="S156", baseline=None, root_nodes=ROOT
+):
     """Compare actual choices to baseline, scoring distinct moves with reference.
 
     By default the first model supplies both the baseline move and deep scores.
     A different baseline changes only the comparisons, never the searches.
+    root_nodes controls move selection only. Forced reference searches keep
+    the same depth and cap at every budget.
     """
+    if type(root_nodes) is not int or root_nodes <= 0:
+        raise ValueError("expected a positive root node budget")
     if (
         reference not in REFERENCES
         or next(iter(models), None) != reference
@@ -266,12 +273,13 @@ def evaluate(pool, models, histories, *, reference="S156", baseline=None):
     column = list(models).index(baseline)
     profiles = list(models.values())
     jobs = ((profiles, histories[i : i + 8]) for i in range(0, len(histories), 8))
-    rows = [row for block in pool.imap(_validate_block, jobs) for row in block]
+    validate = partial(_validate_block, root_nodes=root_nodes)
+    rows = [row for block in pool.imap(validate, jobs) for row in block]
     if len(rows) != len(histories):
         raise ValueError("incomplete held group")
     report = dict(
         n=len(rows),
-        root_nodes=ROOT,
+        root_nodes=root_nodes,
         depth=DEPTH,
         cap=CAP,
         reference_moves=sum(len(s) for _, s in rows),
