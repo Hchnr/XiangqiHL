@@ -39,20 +39,24 @@ def features(counts):
 
 
 def fit(games, meta, score, counts):
-    x = features(counts)
+    return fit_table(games, meta, score, features(counts), steps=4, ridge=0.001)
+
+
+def fit_table(games, meta, score, x, *, steps, ridge):
+    """Damped Gauss-Newton updates for signed corrections to S156."""
     train = games % 8 != 0
     z = x[train].astype(float)
     trust = confidence(meta[train])["soft"]
     y = meta[:, 4]
-    table = np.zeros(BINS)
+    table = np.zeros(x.shape[1])
     # Fit only to training games. Regularize the whole correction, not
     # just the current step. Quantize once after the final iteration.
-    for _ in range(4):
+    for _ in range(steps):
         pred = np.tanh((score[train] + z @ table) / 550)
         grad = np.maximum(0.12, 1 - pred**2)
         w = grad * trust
         gram = z.T @ (z * (w * grad)[:, None])
-        reg = 0.001 * np.maximum(w.sum(), 4 * np.diag(gram))
+        reg = ridge * np.maximum(w.sum(), 4 * np.diag(gram))
         rhs = z.T @ (550 * w * (y[train] - pred)) - reg * table
         table += 0.75 * np.linalg.solve(gram + np.diag(reg), rhs)
     table = np.rint(np.clip(table, -100, 100)).astype(int)

@@ -102,6 +102,8 @@ constexpr int scale_bins = 5 * 5 * 3, v12size = v11size + scale_bins;
 constexpr int phase_bins = 5 * 5 * 7, v13size = v12size + phase_bins;
 // v14: minimum internal scout depth and protection from a second reduction.
 constexpr int v14size = v13size + 2;
+// v15: crossed attackers relative to missing back-rank advisors and elephants.
+constexpr int wing_bins = 2 * 4 * 2, v15size = v14size + wing_bins;
 std::array<int, 2> balance_indices(const Position &);
 struct QuietMap {
   std::array<uint8_t, 90> friends, enemy;
@@ -130,6 +132,8 @@ struct Model {
   std::array<int, phase_bins> phase{};
   bool use_phase = false;
   int scout_depth = 0, guard_reduction = 0;
+  std::array<int, wing_bins> wing{};
+  bool use_wing = false;
   bool safety_order = false, contact_order = false;
   int active = 0;
   bool directional = false;

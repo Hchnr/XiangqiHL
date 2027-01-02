@@ -44,6 +44,36 @@ void for_each_piece(const Position &p, Visit visit) {
     }
 }
 
+// For each crossed attacker, score the exposed wing positively and the
+// opposite wing negatively. Mirroring reverses both gap and file signs.
+int wing_score(const Position &p, const std::array<int, wing_bins> &table) {
+  int sum = 0;
+  for (Side us : {Red, Black}) {
+    const char *back = p.piece.data() + (us == Red ? 81 : 0);
+    char a = us == Red ? 'a' : 'A', b = us == Red ? 'b' : 'B';
+    int advisor = (back[3] == a) - (back[5] == a);
+    int elephant = (back[2] == b) - (back[6] == b);
+    if (!advisor && !elephant)
+      continue;
+    for (int y = 5; y < 10; ++y) {
+      int r = us == Red ? y : 9 - y;
+      for (unsigned row = p.ranks[r] & ~(1u << 4); row; row &= row - 1) {
+        int f = std::countr_zero(row);
+        char c = p.piece[9 * r + f];
+        if ((c >= 'a') != (us == Black))
+          continue;
+        int t = kind(c);
+        if (t >= 4)
+          continue;
+        int k = 2 * t + (y >= 7);
+        int sign = (us == Red) == (f > 4) ? 1 : -1;
+        sum += sign * (advisor * table[k] + elephant * table[k + 8]);
+      }
+    }
+  }
+  return sum;
+}
+
 struct Material {
   int counts[2][7]{}, major = 0;
   struct Piece {
@@ -470,6 +500,8 @@ int Model::score(const Position &p) const {
            balance[material.balance_index(Black)];
   if (use_phase)
     sum += material.phase_score(phase);
+  if (use_wing)
+    sum += wing_score(p, wing);
   // Pick the stronger side from the corrected red-centric score.
   // The same board must give opposite values for opposite turns.
   if (use_scale) {
@@ -497,7 +529,7 @@ void Model::set(const std::vector<int> &v) {
   if (v.size() != v4size && v.size() != v5size && v.size() != v6size &&
       v.size() != v7size && v.size() != v8size && v.size() != v9size &&
       v.size() != v10size && v.size() != v11size && v.size() != v12size &&
-      v.size() != v13size && v.size() != v14size)
+      v.size() != v13size && v.size() != v14size && v.size() != v15size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -536,7 +568,7 @@ void Model::set(const std::vector<int> &v) {
       std::any_of(v.begin() + v11size, v.begin() + v12size,
                   [](int n) { return n < -256 || n > 256; }))
     throw std::invalid_argument("material scale");
-  if (v.size() == v14size &&
+  if (v.size() >= v14size &&
       (v[v13size] < 0 || v[v13size] > 3 ||
        v[v13size + 1] < 0 || v[v13size + 1] > 2))
     throw std::invalid_argument("scout settings");
@@ -548,7 +580,12 @@ void Model::set(const std::vector<int> &v) {
     use_scale = std::any_of(scale.begin(), scale.end(),
                             [](int n) { return n != 0; });
   }
-  if (v.size() == v14size) {
+  if (v.size() >= v15size) {
+    std::copy_n(v.begin() + v14size, wing_bins, wing.begin());
+    use_wing = std::any_of(wing.begin(), wing.end(),
+                           [](int n) { return n != 0; });
+  }
+  if (v.size() >= v14size) {
     scout_depth = v[v13size];
     guard_reduction = v[v13size + 1];
   }
