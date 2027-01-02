@@ -23,6 +23,7 @@ from tune.openings import (
     RELABEL_SHA,
     RESIDUAL_SHA,
     RETREAT_SHA,
+    ROOT_REDUCTION_SHA,
     SCALE_SHA,
     SCOUT_SHA,
     TEMPO_SHA,
@@ -106,6 +107,7 @@ class Challenge(unittest.TestCase):
             (261, 16, "captures", CAPTURES_SHA, "S259", 16),
             (269, 17, "continuation", CONTINUATION_SHA, "S259", 16),
             (270, 16, "protect", PROTECT_SHA, "S259", 16),
+            (271, 16, "rootreduction", ROOT_REDUCTION_SHA, "S259", 16),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.
@@ -155,7 +157,7 @@ class Challenge(unittest.TestCase):
                     getattr(challenge, opponent),
                 )
                 self.assertEqual(manifest["pools"], pool_id)
-                if group in ("qdepth", "captures"):
+                if group in ("qdepth", "captures", "rootreduction"):
                     # S244 and S259 even advertise the same UCI model version.
                     # The manifest must still bind the exact opponent.
                     path = args[1] / "manifest.json"

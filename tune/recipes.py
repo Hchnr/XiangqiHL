@@ -38,7 +38,8 @@ QDEPTH = range(253, 261)
 CAPTURES = range(261, 269)
 CONTINUATION = range(269, 270)
 PROTECT = range(270, 271)
-S259_SLOTS = range(CAPTURES.start, PROTECT.stop)
+ROOT_REDUCTION = range(271, 279)
+S259_SLOTS = range(CAPTURES.start, ROOT_REDUCTION.stop)
 S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -811,3 +812,16 @@ def protect_variants():
     v = primary(PROTECT.start, base)
     v[V4 + METHODS.index("protectpv")] = 1
     return base, {PROTECT.start: ("S259 protectpv=1", v)}
+
+
+def root_reduction_variants():
+    """S271–278 change when to reduce quiet moves at the root."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(ROOT_REDUCTION.start, base)
+    trials = []
+    for late in (1, 3, 7, 10):
+        for depth in (2, 3):
+            v = parent.copy()
+            v[SIZE : SIZE + 2] = late, depth
+            trials.append((f"S259 root_late={late} root_depth={depth}", v))
+    return base, dict(zip(ROOT_REDUCTION, trials, strict=True))
