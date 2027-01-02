@@ -485,8 +485,10 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   }
   std::vector<Move> child;
   int index = 0, captures_searched = 0, quiets_searched = 0;
-  const bool count_quiets = model.selectivity[QuietCount] && ply > 0 &&
+  const int quiet_mode = model.selectivity[QuietCount];
+  const bool count_quiets = quiet_mode == 1 && ply > 0 &&
                             d > 0 && d <= 2 && !checked;
+  int escape_probes = quiet_mode >= 2 && d == 1 ? 2 : 0;
   const bool track_quiets = model.experiment[SearchedPenalty] && f[Penalty] &&
                             d > 0 && ply > 0 && opt.prune;
   int quiet_count = 0;
@@ -541,9 +543,25 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       }
     }
     if (skip && !g.adjudicate(g.position().has_legal())) {
-      g.pop();
-      continue;
+      // At depth one only late non-checking quiets reach this point.
+      // Try at most two landings and restore one safe escape per node.
+      if (escape_probes && threatened[m.from] && value(mover) >= value('n') &&
+          value(mover) < value('k')) {
+        --escape_probes;
+        if (!gain_over(g.position(), m.to, 3, 130)) {
+          escape_probes = 0;
+          skip = false;
+        }
+      }
+      if (skip) {
+        g.pop();
+        continue;
+      }
     }
+    // Ordering is complete. Mode 2 only rescues a piece if no quiet
+    // retreat from its square has already entered the search.
+    if (escape_probes && quiet_mode == 2 && !victim && !gives)
+      threatened[m.from] = false;
     if (q && victim && m.to != prev)
       ++captures_searched;
     if (count_quiets && !victim && !gives)

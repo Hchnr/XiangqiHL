@@ -37,7 +37,8 @@ CHECKS = [
 
 
 def at(fen, n):
-    return fen.replace(" - - 0 1", f" - - {n} 1")
+    board, _, fullmove = fen.rsplit(maxsplit=2)
+    return f"{board} {n} {fullmove}"
 
 
 class Rules(unittest.TestCase):

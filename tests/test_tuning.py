@@ -476,7 +476,7 @@ class SearchTuning(unittest.TestCase):
 
     def test_v8_bounds_and_reset(self):
         s70 = S46 + [3, 0]
-        for suffix in ([-1, 0], [4, 0], [0, -1], [0, 2], [0, 0, 0]):
+        for suffix in ([-1, 0], [4, 0], [0, -1], [0, 4], [0, 0, 0]):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 engine(s70 + suffix)
         with self.assertRaises(ValueError):
@@ -489,6 +489,68 @@ class SearchTuning(unittest.TestCase):
             self.assertEqual(
                 search.run(xq.Game(), depth=4), ref.run(xq.Game(), depth=4)
             )
+
+    def test_quiet_escape_before_horizon(self):
+        from hl.layout import METHODS, SIZE, V4
+
+        # HL600 training game 394. A crossed pawn on g8 attacks f8.
+        # Capturing it is tempting, but the rook can also retreat to f3.
+        fen = "3ak1b2/4ar3/b1n3P2/2p5p/p8/4p4/P1P1c1N1P/N3B4/4A2R1/2B1KA3 w - - 0 23"
+        game = xq.Game(fen)
+        parent = list(map(int, Path("models/dev595/s156.txt").read_text().split()))
+        opts = dict(depth=2, force="g7g8")
+        control = engine(parent).run(game, **opts)
+        self.assertEqual(control["lines"], [(-10, ["g7g8", "f8g8", "g3e4"], True)])
+        game.push("g7g8")
+        self.assertEqual(xq.exchange(game, "f8f3"), 0)
+        self.assertEqual(engine(parent).run(game, 4000, 64)["lines"][0][1][0], "f8f3")
+        game.pop()
+        near = xq.Game(at(fen, 118))
+        ref = Referee(near.fen())
+        ref.push("g7g8")
+        ref.push("f8f3")
+        self.assertEqual(ref.verdict()[:2], ("1/2-1/2", "limit"))
+        for mode in (2, 3):
+            model = parent.copy()
+            model[SIZE + 7] = mode
+            r = engine(model).run(game, **opts)
+            self.assertEqual(r["lines"], [(-161, ["g7g8", "f8f3"], True)])
+            self.assertEqual((r["nodes"], r["qnodes"]), (21, 18))
+            short = engine(model).run(game, nodes=20, **opts)
+            self.assertEqual((short["depth"], short["lines"]), (1, control["lines"]))
+            self.assertEqual(
+                engine(model).run(near, **opts), engine(parent).run(near, **opts)
+            )
+            for extra in (dict(ordering=False), dict(prune=False)):
+                self.assertEqual(
+                    engine(model).run(game, **opts, **extra),
+                    engine(parent).run(game, **opts, **extra),
+                )
+            plain = parent.copy()
+            plain[V4 + METHODS.index("escape")] = 0
+            model[V4 + METHODS.index("escape")] = 0
+            self.assertEqual(
+                engine(model).run(game, **opts), engine(plain).run(game, **opts)
+            )
+
+    def test_second_quiet_escape(self):
+        from hl.layout import SIZE
+
+        # HL600 training game 50. The same rook already has a searched
+        # quiet escape to e4. Only mode 3 may restore another one.
+        g = xq.Game(
+            "3nkabr1/4aR3/4b3n/2p1p1p1p/p2N5/2P6/P3r1c1P/B3C3B/5R3/3AKA3 w - - 0 17"
+        )
+        parent = list(map(int, Path("models/dev595/s156.txt").read_text().split()))
+        opts = dict(depth=2, force="e2e1")
+        control = engine(parent).run(g, **opts)
+        self.assertEqual(control["lines"], [(-224, ["e2e1", "e3e4"], True)])
+        parent[SIZE + 7] = 2
+        self.assertEqual(engine(parent).run(g, **opts), control)
+        parent[SIZE + 7] = 3
+        result = engine(parent).run(g, **opts)
+        self.assertEqual(result["lines"], [(-377, ["e2e1", "e3e2"], True)])
+        self.assertEqual((result["nodes"], result["qnodes"]), (111, 108))
 
     def test_capture_reduction_scope(self):
         s70 = S46 + [3, 0]

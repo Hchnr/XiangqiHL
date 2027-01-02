@@ -21,6 +21,7 @@ from tune.recipes import (
     PAIRED,
     PARENT,
     PHASE,
+    RETREAT,
     S70,
     S156,
     SCALE,
@@ -44,10 +45,43 @@ class Frontier(unittest.TestCase):
                 key = identity(v + [0] * (v14 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
-        self.assertEqual(len(seen), SCOUT.stop)
+        self.assertEqual(len(seen), RETREAT.stop)
         for flags in (dict(probes=True), dict(followups=True)):
             with self.assertRaisesRegex(ValueError, "mixed opening pools"):
                 rebuild(None, frontier=True, **flags)
+
+    def test_retreat_candidates(self):
+        spec = screen.SERIES["retreat"]
+        base, models = spec.models()
+        self.assertEqual(list(models), list(range(205, 213)))
+        self.assertEqual(retest.slate("retreat"), (RETREAT, (0, 4)))
+        self.assertEqual(spec.sizes, screen.SERIES["scout"].sizes)
+        self.assertNotEqual(spec.sha, screen.SERIES["scout"].sha)
+        self.assertEqual(identity(base), PARENT)
+        control = read("models/dev595/s156.txt", S156, SIZE + 8 + 588 + 225 + 1)
+        _, phase = screen.phase_variants()
+        sources = {
+            156: control,
+            165: screen.fork_variants()[1][165][1],
+            174: screen.paired_variants()[1][174][1],
+            182: phase[182][1],
+        }
+        for slot, (label, v) in models.items():
+            i, j = divmod(slot - 205, 2)
+            source = (156, 165, 174, 182)[i]
+            expected = sources[source].copy()
+            self.assertEqual(expected[SIZE + 7], 0)
+            expected[SIZE + 7] = j + 2
+            self.assertEqual(label, f"S{source} escape={j + 2}")
+            self.assertEqual(v, expected)
+            self.assertEqual(screen.primary(slot, base), control)
+            self.assertEqual(screen.parent_sha(slot), S156)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [204, 205], False)
+        phase[182][1][SIZE + 7] = 1
+        with patch("tune.recipes.phase_variants", return_value=(base, phase)):
+            with self.assertRaisesRegex(ValueError, "QuietCount=0 for S182"):
+                spec.models()
 
     def test_scout_candidates(self):
         spec = screen.SERIES["scout"]
