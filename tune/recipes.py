@@ -32,7 +32,8 @@ RELABEL = range(221, 229)
 RESIDUAL = range(229, 237)
 TEMPO = range(237, 245)
 BONUS = range(245, 253)
-S225_SLOTS = range(RESIDUAL.start, TEMPO.stop)
+QDEPTH = range(253, 261)
+S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 V11 = SIZE + 8 + 588 + 225 + 1
@@ -741,3 +742,20 @@ def bonus_variants():
         slot: (f"S244 tempo={bonus}", parent[:-1] + [bonus])
         for slot, bonus in zip(BONUS, bonuses, strict=True)
     }
+
+
+def qdepth_variants():
+    """S253–260 cross tempo and capture filtering at two deeper horizons."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(QDEPTH.start, base)
+    padded = parent + [0] * (V15 - len(parent))
+    trials = []
+    for bonus in (16, 24):
+        for depth in (5, 6):
+            for count in (1, 2):
+                v = padded + [bonus]
+                v[O["qdepth"]] = depth
+                v[SIZE + 3] = count
+                label = f"S225 tempo={bonus} qdepth={depth} qcount={count}"
+                trials.append((label, v))
+    return base, dict(zip(QDEPTH, trials, strict=True))

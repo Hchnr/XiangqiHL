@@ -42,6 +42,8 @@ from tune.openings import (
     PHASE_SIZES,
     PROBE_SHA,
     PROBE_SIZES,
+    QDEPTH_SHA,
+    QDEPTH_SIZES,
     RELABEL_SHA,
     RELABEL_SIZES,
     RESIDUAL_SHA,
@@ -76,6 +78,7 @@ from tune.recipes import (
     PARENT,
     PHASE,
     PROBES,
+    QDEPTH,
     RELABEL,
     RESIDUAL,
     RETREAT,
@@ -98,6 +101,7 @@ from tune.recipes import (
     phase_variants,
     primary,
     probe_variants,
+    qdepth_variants,
     relabel_variants,
     residual_variants,
     retreat_variants,
@@ -140,6 +144,7 @@ SERIES = {
     "residual": Series(RESIDUAL, RESIDUAL_SHA, RESIDUAL_SIZES, residual_variants),
     "tempo": Series(TEMPO, TEMPO_SHA, TEMPO_SIZES, tempo_variants),
     "bonus": Series(BONUS, BONUS_SHA, BONUS_SIZES, bonus_variants),
+    "qdepth": Series(QDEPTH, QDEPTH_SHA, QDEPTH_SIZES, qdepth_variants),
 }
 
 

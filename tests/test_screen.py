@@ -257,7 +257,7 @@ class FixedOpponent(unittest.TestCase):
         with Path("bench/dev595.csv").open(newline="") as f:
             rows = list(csv.DictReader(f))
         self.assertEqual(len(rows), len(recipes))
-        self.assertEqual(sum(int(row["plies"]) for row in rows), 5918422)
+        self.assertEqual(sum(int(row["plies"]) for row in rows), 6105921)
         self.assertEqual(
             {row["id"] for row in rows[PROBES.start :] if int(row["passed"])},
             {
@@ -296,6 +296,13 @@ class FixedOpponent(unittest.TestCase):
                 "S244",
                 "S246",
                 "S247",
+                "S253",
+                "S254",
+                "S256",
+                "S257",
+                "S258",
+                "S259",
+                "S260",
             },
         )
         for i, row in enumerate(rows):
