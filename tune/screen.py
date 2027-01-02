@@ -56,6 +56,8 @@ from tune.openings import (
     RESIDUAL_SIZES,
     RETREAT_SHA,
     RETREAT_SIZES,
+    ROOT_REDUCTION_SHA,
+    ROOT_REDUCTION_SIZES,
     SCALE_SHA,
     SCALE_SIZES,
     SCOUT_SHA,
@@ -91,6 +93,7 @@ from tune.recipes import (
     RELABEL,
     RESIDUAL,
     RETREAT,
+    ROOT_REDUCTION,
     SCALE,
     SCOUT,
     TEMPO,
@@ -117,6 +120,7 @@ from tune.recipes import (
     relabel_variants,
     residual_variants,
     retreat_variants,
+    root_reduction_variants,
     scale_variants,
     scout_variants,
     tempo_variants,
@@ -162,6 +166,9 @@ SERIES = {
         CONTINUATION, CONTINUATION_SHA, CONTINUATION_SIZES, continuation_variants
     ),
     "protect": Series(PROTECT, PROTECT_SHA, PROTECT_SIZES, protect_variants),
+    "rootreduction": Series(
+        ROOT_REDUCTION, ROOT_REDUCTION_SHA, ROOT_REDUCTION_SIZES, root_reduction_variants
+    ),
 }
 
 

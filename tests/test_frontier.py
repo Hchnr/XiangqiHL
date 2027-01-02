@@ -30,6 +30,7 @@ from tune.recipes import (
     RELABEL,
     RELABEL_WEIGHTS,
     RETREAT,
+    ROOT_REDUCTION,
     S70,
     S156,
     S225,
@@ -48,6 +49,24 @@ from tune.recipes import (
 
 
 class Frontier(unittest.TestCase):
+    def test_root_reduction_grid(self):
+        spec = screen.SERIES["rootreduction"]
+        base, models = spec.models()
+        parent = read("models/dev595/s259.txt", S259, V16)
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(retest.slate("rootreduction"), (ROOT_REDUCTION, (0, 4)))
+        self.assertEqual(list(models), list(range(271, 279)))
+        self.assertEqual(parent[SIZE : SIZE + 2], [5, 3])
+        settings = product((1, 3, 7, 10), (2, 3))
+        for slot, (late, depth) in zip(ROOT_REDUCTION, settings, strict=True):
+            expected = parent.copy()
+            expected[SIZE : SIZE + 2] = late, depth
+            self.assertEqual(models[slot][1], expected)
+            self.assertEqual(screen.parent_sha(slot), S259)
+            self.assertEqual(screen.primary(slot, base), parent)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [270, 271], False)
+
     def test_protect_pv_keeps_parent_search_settings(self):
         spec = screen.SERIES["protect"]
         base, models = spec.models()
