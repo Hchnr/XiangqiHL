@@ -230,9 +230,22 @@ void control(const Position &p, int i, int t, Visit visit, int from = -1) {
   }
 }
 
+// In the deployed lower triangle each row has a fixed number of products.
+// Row six (general) still needs all six. Column six counts partners.
+template <bool deployed, int t = 0, class Add>
+void material_rows(const Material &material, Add add) {
+  const auto &counts = material.counts;
+  const int red = counts[Red][t], black = counts[Black][t];
+  for (int a = 0; a < (deployed ? t : 6); ++a)
+    add(350 + t * 7 + a, red * counts[Black][a] - black * counts[Red][a]);
+  add(350 + t * 7 + 6, (red > 1 ? red : 0) - (black > 1 ? black : 0));
+  if constexpr (t < 6)
+    material_rows<deployed, t + 1>(material, add);
+}
+
 // Red-centric signed features. Only construct the dependency groups with
 // nonzero weights when evaluating a deployed model.
-template <class Add>
+template <bool deployed, class Add>
 void relations_for(const Position &p, const Material &material, int mask,
                    bool mobility, Add add) {
   const auto &b = p.piece;
@@ -244,16 +257,8 @@ void relations_for(const Position &p, const Material &material, int mask,
   // An unattacked square has a cost above all seven piece values.
   for (auto &side : cheapest)
     std::fill_n(side, 90, 21);
-  if (mask & 2) {
-    // The first six columns are signed cross-products of piece counts.
-    // The final column counts all pieces of a type with a matching partner.
-    for (int t = 0; t < 7; ++t) {
-      int red = counts[Red][t], black = counts[Black][t];
-      for (int a = 0; a < 6; ++a)
-        add(350 + t * 7 + a, red * counts[Black][a] - black * counts[Red][a]);
-      add(350 + t * 7 + 6, (red > 1 ? red : 0) - (black > 1 ? black : 0));
-    }
-  }
+  if (mask & 2)
+    material_rows<deployed>(material, add);
   for (int k = 0; k < n; ++k) {
     auto [i, u, t, index] = list[k];
     char c = b[i];
@@ -419,7 +424,7 @@ std::array<int, relations> describe(const Position &p) {
     int side = p.piece[i] >= 'a', t = kind(p.piece[i]);
     material.record(i, side, t, piece_bin(t, side ? 9 - r : r, f));
   });
-  relations_for(p, material, 15, false, [&](int i, int a) { x[i] += a; });
+  relations_for<false>(p, material, 15, false, [&](int i, int a) { x[i] += a; });
   return x;
 }
 int direction(char c, Move m) {
@@ -456,8 +461,8 @@ int Model::score(const Position &p) const {
   if (active) {
     // With geometric control enabled, hit() also scores the tactical terms.
     terms<true>(p, material, opt[Mobility], opt[Tactical] && !(active & 4), add);
-    relations_for(p, material, active, opt[Mobility],
-                  [&](int k, int x) { sum += interaction[k] * x; });
+    relations_for<true>(p, material, active, opt[Mobility],
+                        [&](int k, int x) { sum += interaction[k] * x; });
   } else
     terms<false>(p, material, opt[Mobility], opt[Tactical], add);
   if (use_balance)
@@ -561,6 +566,16 @@ void Model::set(const std::vector<int> &v) {
     std::copy_n(it, squares, source.begin());
     it += squares;
     std::copy_n(it, direction_bins, directions.begin());
+    // X(t,a) = -X(a,t) for the six non-general types. Fold before
+    // computing the active mask so a symmetric table needs no work.
+    for (int t = 0; t < 6; ++t) {
+      interaction[350 + 7 * t + t] = 0;
+      for (int a = 0; a < t; ++a) {
+        auto &upper = interaction[350 + 7 * a + t];
+        interaction[350 + 7 * t + a] -= upper;
+        upper = 0;
+      }
+    }
     for (int i = 0; i < relations; ++i)
       if (interaction[i])
         active |= i < 350                              ? 1

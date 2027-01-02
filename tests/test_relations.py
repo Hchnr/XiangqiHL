@@ -158,6 +158,41 @@ class Relations(unittest.TestCase):
                     break
                 g.push(rng.choice(g.legal()))
 
+    def test_folded_material_weights(self):
+        from dataclasses import replace
+
+        # Remove one red type at a time. Every off-diagonal product in
+        # its row is nonzero, as are its partner and general terms.
+        start = State.parse(xq.START)
+        for t, piece in enumerate("RNCPAB"):
+            board = tuple("" if p == piece else p for p in start.board)
+            sign = 1 if t % 2 == 0 else -1
+            g = xq.Game(replace(start, board=board, red=sign > 0).fen())
+            raw = xq.relations(g)[350:399]
+            count = start.board.count(piece)
+            self.assertEqual(raw[42 + t], count)
+            self.assertEqual(raw[7 * t + 6], -count)
+            self.assertEqual(raw[7 * t + t], 0)
+            tables = [{7 * t + t: 2000}, {42 + t: 127}, {7 * t + 6: -97}]
+            for a in range(t):
+                lo, hi = 7 * t + a, 7 * a + t
+                self.assertEqual(raw[lo], -count * start.board.count("RNCPAB"[a]))
+                self.assertEqual(raw[hi], -raw[lo])
+                tables.extend(
+                    [{lo: 31}, {hi: 37}, {lo: 71, hi: 71}, {lo: -2000, hi: 2000}]
+                )
+
+            v = initial()
+            for mobility in (0, 1):
+                v[O["mobility"]] = mobility
+                base = xq.model_score(g, v[:V4])
+                for table in tables:
+                    weights = [table.get(i, 0) for i in range(49)]
+                    v[EXTRA + 350 : EXTRA + 399] = weights
+                    dot = sum(x * w for x, w in zip(raw, weights, strict=True))
+                    expected = min(27000, max(-27000, base + sign * dot))
+                    self.assertEqual(xq.model_score(g, v), expected, (piece, table))
+
     def test_identity(self):
         for fen in PERFT:
             g = xq.Game(fen)
