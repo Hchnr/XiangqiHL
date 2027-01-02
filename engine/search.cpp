@@ -31,6 +31,12 @@ constexpr int value(char c) {
     return 0;
   }
 }
+constexpr auto piece_cost = [] {
+  std::array<int, 128> cost{};
+  for (int i = 0; i < 128; ++i)
+    cost[i] = value(char(i));
+  return cost;
+}();
 // This is a move table. A collision can suggest an ordering hint only.
 // Scores, bounds, terminal flags and PV tails never cross paths.
 uint64_t key(const Position &p) {
@@ -109,6 +115,13 @@ int exchange(const Position &p, Move m) {
 }
 // Diagnostic for the Python regression suite, outside the search path.
 int verify_exchange(const Position &p) {
+  std::array<bool, 90> expected_targets{}, marked{};
+  for (auto m : p.legal(other(p.turn)))
+    if (value(p.piece[m.to]) > value(p.piece[m.from]))
+      expected_targets[m.to] = true;
+  p.mark_threats(piece_cost, marked);
+  if (marked != expected_targets)
+    throw std::logic_error("threat map mismatch");
   auto moves = p.legal(p.turn);
   for (auto m : moves) {
     auto next = p.after(m);
@@ -383,14 +396,8 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
   if (cut && f[IID] && d >= 3 && hint.from < 0 && !guarded)
     --d;
   std::array<bool, 90> threatened{};
-  if (moves.size() > 1 && f[Escape] && d > 0 && opt.ordering) {
-    auto flipped = p;
-    flipped.turn = other(p.turn);
-    bool any_legal;
-    for (auto m : flipped.tactical(any_legal))
-      if (value(p.piece[m.to]) > value(p.piece[m.from]))
-        threatened[m.to] = true;
-  }
+  if (moves.size() > 1 && f[Escape] && d > 0 && opt.ordering)
+    p.mark_threats(piece_cost, threatened);
   if (tuned && opt.ordering && moves.size() > 1) {
     // 2*(17 rook + 17 cannon + 8 horse + 4 elephant + 4 advisor)
     // + 5*3 soldier + 4 general is an upper bound before blocking.
