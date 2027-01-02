@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from bench.archive import digest, encoded
-from hl.layout import METHODS, SIZE, V4
+from hl.layout import EXTRA, METHODS, SIZE, V4
 from learn.model import O, engine, identity
 from tune import retest, screen
 from tune.openings import FRONTIER_SHA, FRONTIER_SIZES, rebuild
@@ -18,6 +18,7 @@ from tune.recipes import (
     CAPTURES,
     COMBINED,
     CONTEXT,
+    EXPOSURE,
     FORCING,
     FORKS,
     FRONTIER,
@@ -50,6 +51,29 @@ from tune.recipes import (
 
 
 class Frontier(unittest.TestCase):
+    def test_exposure_changes_only_threat_weights(self):
+        base, models = screen.SERIES["exposure"].models()
+        parent = read("models/dev595/s259.txt", S259, V16)
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(retest.slate("exposure"), (EXPOSURE, (0, 4)))
+        self.assertEqual(list(models), list(range(287, 295)))
+        elephant = {558: -36, 453: 16}
+        advisor = {557: -24, 452: 1}
+        horse = {554: -32, 449: 2}
+        weights = [
+            {558: -36}, {558: -48}, {453: 16}, {453: 24},
+            elephant, elephant | advisor, elephant | horse, elephant | advisor | horse,
+        ]
+        for slot, changes in zip(EXPOSURE, weights, strict=True):
+            expected = parent.copy()
+            for index, value in changes.items():
+                expected[EXTRA + index] = value
+            self.assertEqual(models[slot][1], expected)
+            self.assertEqual(screen.parent_sha(slot), S259)
+            self.assertEqual(screen.primary(slot, base), parent)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [286, 287], False)
+
     def test_quiescence_filter_grid(self):
         spec = screen.SERIES["qfilter"]
         base, models = spec.models()
@@ -127,7 +151,7 @@ class Frontier(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("numpy"), "training columns require NumPy")
     def test_relabel_offsets(self):
-        from hl.layout import EXTRA, PRIOR, W
+        from hl.layout import PRIOR, W
         from tune.relations import THREATS
 
         self.assertEqual(
@@ -137,7 +161,7 @@ class Frontier(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("numpy"), "training columns require NumPy")
     def test_residual_steps_and_offsets(self):
-        from hl.layout import EXTRA, PRIOR, W
+        from hl.layout import PRIOR, W
         from tune.relabel import RESIDUAL_PROFILES
 
         base, models = screen.residual_variants()
