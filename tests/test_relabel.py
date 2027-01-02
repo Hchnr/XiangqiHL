@@ -215,6 +215,31 @@ class Relabel(unittest.TestCase):
             first.run.call_args_list[2].kwargs, dict(nodes=96000, depth=7, force="h2e2")
         )
 
+    def test_held_budget_only_changes_move_selection(self):
+        from multiprocessing.dummy import Pool
+        from unittest.mock import Mock
+        from tune.relabel import evaluate, reference_model
+
+        models = {"S225": reference_model("S225"), "trial": []}
+        ref, trial = Mock(), Mock()
+        ref.run.side_effect = [
+            dict(nodes=32000, depth=6, lines=[(0, ["b2e2"], False)]),
+            dict(nodes=1234, depth=7, lines=[(15, ["b2e2"], True)]),
+            dict(nodes=3456, depth=7, lines=[(18, ["h2e2"], True)]),
+        ]
+        trial.run.return_value = dict(nodes=32000, depth=6, lines=[(0, ["h2e2"], True)])
+        with Pool(1) as pool, patch("tune.relabel.engine", side_effect=[ref, trial]):
+            for invalid in (0, -1, 1.5, True):
+                with self.assertRaisesRegex(ValueError, "root node budget"):
+                    evaluate(pool, models, [[]], reference="S225", root_nodes=invalid)
+            report = evaluate(pool, models, [[]], reference="S225", root_nodes=32000)
+        self.assertEqual(report["root_nodes"], 32000)
+        self.assertEqual(report["models"]["trial"]["mean"], 3)
+        for player in (ref, trial):
+            self.assertEqual(player.run.call_args_list[0].kwargs["nodes"], 32000)
+        for call in ref.run.call_args_list[1:]:
+            self.assertEqual((call.kwargs["nodes"], call.kwargs["depth"]), (96000, 7))
+
     def test_root_reference_uses_the_full_history(self):
         import xq_native as xq
         from learn.model import engine
