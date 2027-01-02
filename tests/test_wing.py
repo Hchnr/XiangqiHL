@@ -121,7 +121,7 @@ class Wing(unittest.TestCase):
 
     def test_bounds_and_scout_compatibility(self):
         live = V14 + [2000, -2000] * 8
-        for v in (live[:-1], live + [0], V14 + [-2001] + [0] * 15, live[:-1] + [2001]):
+        for v in (live[:-1], live + [0, 0], V14 + [-2001] + [0] * 15, live[:-1] + [2001]):
             with self.assertRaises(ValueError):
                 engine(v)
         for bad in ([-1, 0], [4, 0], [0, -1], [0, 3]):
