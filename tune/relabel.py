@@ -214,15 +214,15 @@ def _validate_block(task):
     return rows
 
 
-def _move_stats(rows, column):
+def _move_stats(rows, column, baseline=0):
     """W/D/L count completed changes. Unchanged and unresolved roots contribute
     zero to the full-cohort estimate and SE. Bounds cover all unresolved scores.
     """
     n, changed, gaps = len(rows), 0, []
     for moves, scores in rows:
-        if moves[column] != moves[0]:
+        if moves[column] != moves[baseline]:
             changed += 1
-            a, b = scores[moves[0]], scores[moves[column]]
+            a, b = scores[moves[baseline]], scores[moves[column]]
             if a is not None and b is not None:
                 gaps.append(b - a)
     missing = changed - len(gaps)
@@ -245,8 +245,12 @@ def _move_stats(rows, column):
     )
 
 
-def evaluate(pool, models, histories, *, reference="S156"):
-    """Score fixed models on all held roots. No training filters apply."""
+def evaluate(pool, models, histories, *, reference="S156", baseline=None):
+    """Compare actual choices to baseline, scoring distinct moves with reference.
+
+    By default the first model supplies both the baseline move and deep scores.
+    A different baseline changes only the comparisons, never the searches.
+    """
     if (
         reference not in REFERENCES
         or next(iter(models), None) != reference
@@ -255,20 +259,28 @@ def evaluate(pool, models, histories, *, reference="S156"):
         raise ValueError(f"first model must be frozen {reference}")
     if not histories:
         raise ValueError("empty held group")
+    if baseline is None:
+        baseline = reference
+    if baseline not in models:
+        raise ValueError(f"missing baseline model: {baseline}")
+    column = list(models).index(baseline)
     profiles = list(models.values())
     jobs = ((profiles, histories[i : i + 8]) for i in range(0, len(histories), 8))
     rows = [row for block in pool.imap(_validate_block, jobs) for row in block]
     if len(rows) != len(histories):
         raise ValueError("incomplete held group")
-    return dict(
+    report = dict(
         n=len(rows),
         root_nodes=ROOT,
         depth=DEPTH,
         cap=CAP,
         reference_moves=sum(len(s) for _, s in rows),
         incomplete_moves=sum(v is None for _, s in rows for v in s.values()),
-        models={name: _move_stats(rows, i) for i, name in enumerate(models)},
+        models={name: _move_stats(rows, i, column) for i, name in enumerate(models)},
     )
+    if baseline != reference:
+        report.update(reference=reference, baseline=baseline)
+    return report
 
 
 def main():
