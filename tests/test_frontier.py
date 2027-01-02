@@ -30,6 +30,8 @@ from tune.recipes import (
     S225,
     SCALE,
     SCOUT,
+    TEMPO,
+    V15,
     WINDOW,
     WING,
     frontier_variants,
@@ -39,15 +41,15 @@ from tune.recipes import (
 
 class Frontier(unittest.TestCase):
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v15 is a no-op. Reject such duplicates.
-        v15 = SIZE + 8 + 588 + 225 + 1 + 75 + 175 + 2 + 16
+        # Padding older model formats to v16 is a no-op. Reject such duplicates.
+        v16 = V15 + 1
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                self.assertLessEqual(len(v), v15)
-                key = identity(v + [0] * (v15 - len(v)))
+                self.assertLessEqual(len(v), v16)
+                key = identity(v + [0] * (v16 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
         final_slot = max(s.slots.stop for s in screen.SERIES.values())
@@ -93,6 +95,23 @@ class Frontier(unittest.TestCase):
                 if i not in allowed:
                     self.assertEqual(b, a)
                 self.assertEqual(w, a + round(float(step) * (b - a)))
+
+    def test_tempo_candidates(self):
+        spec = screen.SERIES["tempo"]
+        base, models = spec.models()
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(list(models), list(range(237, 245)))
+        self.assertEqual(retest.slate("tempo"), (TEMPO, (0, 4)))
+        self.assertNotEqual(spec.sha, screen.pool_sha(236))
+        parent = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)
+        for i, bonus in enumerate((2, 4, 6, 7, 8, 10, 12, 16), 237):
+            label, v = models[i]
+            self.assertEqual(label, f"S225 tempo={bonus}")
+            self.assertEqual(v, parent + [0] * 268 + [bonus])
+            self.assertEqual(screen.primary(i, base), parent)
+            self.assertEqual(screen.parent_sha(i), S225)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [236, 237], False)
 
     def test_frozen_relabel_winner(self):
         saved = read("models/dev595/s225.txt", S225, SIZE + 8 + 588 + 225 + 1)

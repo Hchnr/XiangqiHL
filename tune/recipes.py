@@ -29,9 +29,12 @@ RETREAT = range(205, 213)
 WING = range(213, 221)
 RELABEL = range(221, 229)
 RESIDUAL = range(229, 237)
+TEMPO = range(237, 245)
+S225_SLOTS = range(RESIDUAL.start, TEMPO.stop)
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 V11 = SIZE + 8 + 588 + 225 + 1
+V15 = V11 + 75 + 175 + 2 + 16
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -47,7 +50,7 @@ def read(path, expected, size=SIZE):
 
 
 def parent_sha(slot):
-    if slot in RESIDUAL:
+    if slot in S225_SLOTS:
         return S225
     if slot in S156_SLOTS:
         return S156
@@ -57,7 +60,7 @@ def parent_sha(slot):
 
 
 def primary(slot, base):
-    if slot in RESIDUAL:
+    if slot in S225_SLOTS:
         return read("models/dev595/s225.txt", S225, V11)
     if slot in S156_SLOTS:
         return read("models/dev595/s156.txt", S156, V11)
@@ -709,3 +712,15 @@ def residual_variants():
         for factor, v in _steps(parent, fitted, factors):
             trials.append((f"S225 {name} x {factor}", v))
     return base, dict(zip(RESIDUAL, trials, strict=True))
+
+
+def tempo_variants():
+    """S237–244 keep S225 intact and add a search-only tempo term."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(TEMPO.start, base)
+    padded = parent + [0] * (V15 - len(parent))
+    bonuses = (2, 4, 6, 7, 8, 10, 12, 16)
+    return base, {
+        slot: (f"S225 tempo={bonus}", padded + [bonus])
+        for slot, bonus in zip(TEMPO, bonuses, strict=True)
+    }
