@@ -39,6 +39,38 @@ class Relations(unittest.TestCase):
                 g.push(rng.choice(g.legal()))
         self.assertEqual(phases, {False, True})
 
+    def test_distance_to_opposing_general(self):
+        # Independent of the evaluation tables and of side to move.
+        rng = random.Random(86891)
+        for fen in PERFT:
+            g = xq.Game(fen)
+            for _ in range(64):
+                board = State.parse(g.fen()).board
+                proximity, buckets, near = [0] * 4, [0] * 49, [0] * 4
+                for i, piece in enumerate(board):
+                    if not piece:
+                        continue
+                    kind = "RNCPABK".index(piece.upper())
+                    sign = 1 if piece.isupper() else -1
+                    rank, file = divmod(i, 9)
+                    r, f = divmod(board.index("k" if sign > 0 else "K"), 9)
+                    dx, dy = abs(file - f), abs(rank - r)
+                    distance = dx + dy
+                    buckets[7 * kind + min(6, distance)] += sign
+                    if kind < 4 and dx <= 1 and dy <= 2:
+                        near[kind] += sign
+                    if kind < 3:
+                        proximity[kind] += sign * max(0, 7 - distance)
+                    elif kind == 3 and (rank >= 5) == (sign > 0):
+                        proximity[kind] += sign * max(0, 5 - distance)
+                self.assertEqual(xq.features(g)[357:361], proximity)
+                relations = xq.relations(g)
+                self.assertEqual(relations[497:546], buckets)
+                self.assertEqual(relations[595:599], near)
+                if g.verdict()[0] != "*":
+                    break
+                g.push(rng.choice(g.legal()))
+
     def test_control_counts(self):
         # Geometric reach includes pinned pieces and friendly destinations.
         from arena.referee import reachable
