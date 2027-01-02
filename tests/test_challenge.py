@@ -18,6 +18,7 @@ from tune.openings import (
     FRONTIER_SHA,
     PHASE_SHA,
     PROBE_SHA,
+    PROTECT_SHA,
     QDEPTH_SHA,
     RELABEL_SHA,
     RESIDUAL_SHA,
@@ -104,6 +105,7 @@ class Challenge(unittest.TestCase):
             (253, 16, "qdepth", QDEPTH_SHA, "S225", 11),
             (261, 16, "captures", CAPTURES_SHA, "S259", 16),
             (269, 17, "continuation", CONTINUATION_SHA, "S259", 16),
+            (270, 16, "protect", PROTECT_SHA, "S259", 16),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.

@@ -25,6 +25,7 @@ from tune.recipes import (
     PAIRED,
     PARENT,
     PHASE,
+    PROTECT,
     QDEPTH,
     RELABEL,
     RELABEL_WEIGHTS,
@@ -47,6 +48,23 @@ from tune.recipes import (
 
 
 class Frontier(unittest.TestCase):
+    def test_protect_pv_keeps_parent_search_settings(self):
+        spec = screen.SERIES["protect"]
+        base, models = spec.models()
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(retest.slate("protect"), (PROTECT, (0,)))
+        self.assertEqual(list(models), [270])
+        self.assertEqual(screen.parent_sha(270), S259)
+        parent = read("models/dev595/s259.txt", S259, V16)
+        self.assertEqual(screen.primary(270, base), parent)
+        index = V4 + METHODS.index("protectpv")
+        self.assertEqual((parent[index], parent[O["pvs"]]), (0, 0))
+        parent[index] = 1
+        self.assertEqual(models[270], ("S259 protectpv=1", parent))
+        self.assertNotEqual(screen.pool_sha(269), spec.sha)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [269, 270], False)
+
     def test_distinct_models_and_splits(self):
         # Padding older model formats to v17 is a no-op. Reject such duplicates.
         seen = set()

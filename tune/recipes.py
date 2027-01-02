@@ -37,7 +37,8 @@ BONUS = range(245, 253)
 QDEPTH = range(253, 261)
 CAPTURES = range(261, 269)
 CONTINUATION = range(269, 270)
-S259_SLOTS = range(CAPTURES.start, CONTINUATION.stop)
+PROTECT = range(270, 271)
+S259_SLOTS = range(CAPTURES.start, PROTECT.stop)
 S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -802,3 +803,11 @@ def continuation_variants():
     base = read("models/hl600/selected.txt", PARENT)
     v = primary(CONTINUATION.start, base) + [8]
     return base, {CONTINUATION.start: ("S259 continuation_rate=8", v)}
+
+
+def protect_variants():
+    """S270 restores full depth to protected quiets in the internal search."""
+    base = read("models/hl600/selected.txt", PARENT)
+    v = primary(PROTECT.start, base)
+    v[V4 + METHODS.index("protectpv")] = 1
+    return base, {PROTECT.start: ("S259 protectpv=1", v)}
