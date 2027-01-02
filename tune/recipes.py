@@ -25,7 +25,8 @@ PHASE = range(181, 189)
 COMBINED = range(189, 197)
 SCOUT = range(197, 205)
 RETREAT = range(205, 213)
-S156_SLOTS = range(SCALE.start, RETREAT.stop)
+WING = range(213, 221)
+S156_SLOTS = range(SCALE.start, WING.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
@@ -617,3 +618,32 @@ def retreat_variants():
             v[SIZE + 7] = escape
             out.append((f"S{slot} escape={escape}", v))
     return base, dict(zip(RETREAT, out, strict=True))
+
+
+def wing_variants():
+    """S213–220 vary the advisor and elephant terms on three frozen profiles."""
+    base, paired = paired_variants()
+    _, phase = phase_variants()
+    v14 = SIZE + 8 + 588 + 225 + 1 + 75 + 175 + 2
+    padded = primary(WING.start, base) + [0] * 252
+    fitted = read(
+        "models/dev595/wing.txt",
+        "2ebb65cbbfe9cefcc4023646b6c85dff24d49155c76122c159b03eb7f8502e68",
+        v14 + 16,
+    )
+    if fitted[:-16] != padded:
+        raise ValueError("unexpected wing parent")
+    table = fitted[-16:]
+    out = []
+    for slot, prefix, name, values, steps in (
+        (156, padded, "wing", table, (1, 0.5, 1.5, 2)),
+        (156, padded, "advisor", table[:8] + [0] * 8, (1, 1.5)),
+        (174, paired[174][1] + [0] * 252, "wing", table, (1,)),
+        (182, phase[182][1] + [0] * 2, "wing", table, (1,)),
+    ):
+        if len(prefix) != v14:
+            raise ValueError(f"unexpected wing source length for S{slot}")
+        for step in steps:
+            v = prefix + [round(step * x) for x in values]
+            out.append((f"S{slot} {name} x {step}", v))
+    return base, dict(zip(WING, out, strict=True))
