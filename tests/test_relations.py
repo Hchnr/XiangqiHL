@@ -74,6 +74,25 @@ class Relations(unittest.TestCase):
                     break
                 g.push(rng.choice(g.legal()))
 
+    def test_folded_control_weights(self):
+        # The red rook on e5 has two defenders and three attackers in the
+        # first case. Removing the black pawn ties the counts at two each.
+        for ranks, flags in (
+            ("4p4/3PRP3/2n3n2", [1, 0, 1, 1, 1, 1]),
+            ("9/3PRP3/2n3n2", [1, 0, 0, 1, 1, 1]),
+            ("4p4/4R4/2n3n2", [0, 1, 1, 1, 0, 1]),
+            ("9/3PRP3/9", [1, 0, 0, 0, 1, 0]),
+        ):
+            for turn, sign in (("w", 1), ("b", -1)):
+                g = xq.Game(f"5k3/9/9/{ranks}/9/9/9/3K5 {turn}")
+                self.assertEqual(xq.relations(g)[546:588:7], flags)
+                v = [0] * SIZE
+                v[O["late"]] = 1
+                for weights in ([2000] * 6, [-2000] * 6, [1, -2, 4, -8, 16, -32]):
+                    v[EXTRA + 546 : EXTRA + 588 : 7] = weights
+                    dot = sum(x * y for x, y in zip(flags, weights, strict=True))
+                    self.assertEqual(xq.model_score(g, v), sign * dot)
+
     def test_control_with_mobility_options(self):
         # Raw relations always trace control independently of the base terms.
         rng = random.Random(91583)
