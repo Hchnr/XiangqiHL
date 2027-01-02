@@ -9,16 +9,18 @@ from bench.archive import digest, encoded
 from hl.layout import SIZE
 from learn.model import engine, identity
 from tune import challenge, retest, screen
-from tune.openings import FOLLOWUP_SHA, FOLLOWUP_SIZES, PROBE_SHA, SHA
+from tune.openings import DIRECT225_SHA, FOLLOWUP_SHA, FOLLOWUP_SIZES, PROBE_SHA, SHA
 from tune.recipes import (
     FOLLOWUPS,
     PARENT,
     S46,
     S70,
     S156,
+    S225,
     followup_variants,
     probe_variants,
     read,
+    relabel_variants,
     window_variants,
 )
 
@@ -70,6 +72,35 @@ class Followups(unittest.TestCase):
             self.assertEqual((cfg["first"], cfg["nodes"]), (512, 4000))
             self.assertEqual((identity(model), identity(opponent)), (S156, PARENT))
             self.assertEqual(held, ops[512:])
+
+    def test_relabel_direct_comparison_uses_fresh_pool(self):
+        base, candidates = relabel_variants()
+        ops = [{"family_id": f"new-{i}"} for i in range(256)]
+        old = [{"family_id": str(i)} for i in range(512)]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            retest, "load_series", return_value=({"retest": old}, base, candidates)
+        ), patch.object(
+            retest, "rebuild", return_value=encoded(dict(retest=ops))
+        ) as fresh, patch.object(retest, "run_block") as run:
+            root = Path(tmp)
+            selection = root / "refinements.json"
+            valid = dict(pools=screen.pool_sha(225), parent=S156, blocks={225: 0, 222: 4})
+            for change in (
+                dict(pools=DIRECT225_SHA), dict(parent=S70), dict(blocks={222: 4})
+            ):
+                selection.write_bytes(encoded(valid | change))
+                with self.assertRaisesRegex(ValueError, "inconsistent selection"):
+                    retest.baseline(root, None, slot=225)
+            fresh.assert_not_called()
+            run.assert_not_called()
+            selection.write_bytes(encoded(valid))
+            retest.baseline(root, None, slot=225)
+            fresh.assert_called_once_with(None, group="direct225")
+            folder, cfg, held, model, opponent, _ = run.call_args.args
+            self.assertEqual(folder, root / "baseline225")
+            self.assertEqual((cfg["pools"], cfg["first"], cfg["nodes"]), (DIRECT225_SHA, 0, 4000))
+            self.assertEqual((identity(model), identity(opponent)), (S225, PARENT))
+            self.assertEqual(held, ops)
 
     def test_models_and_screen(self):
         base, recipes = followup_variants()
