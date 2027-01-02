@@ -25,6 +25,21 @@ class Methods(unittest.TestCase):
                 game = xq.Game(fen)
                 self.assertEqual(xq.verify_exchange(game), len(game.legal()))
 
+    def test_escape_targets_respect_pins(self):
+        from arena.referee import State, legal
+
+        # The black horse attacks a more valuable rook on g8, but it
+        # cannot leave e7 if that exposes its general to the e0 rook.
+        for palace, pinned in (("4k4", True), ("5k3", False)):
+            for row, checked in (("9", False), ("3r5", True)):
+                fen = f"{palace}/6R2/4n4/{row}/9/9/9/9/9/3KR4 w"
+                g = xq.Game(fen)
+                self.assertEqual(g.state()[3], checked)
+                self.assertEqual("e7g8" in legal(State.parse(fen).board, False), not pinned)
+                # Compare the optimized map against every legal enemy move,
+                # including when the side whose pieces we score is in check.
+                self.assertEqual(xq.verify_exchange(g), len(g.legal()))
+
     def test_individual_and_combined(self):
         for i in range(len(METHODS) + 1):
             v = initial()

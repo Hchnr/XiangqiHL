@@ -438,12 +438,23 @@ bool Position::has_legal() const {
   return false;
 }
 
+void Position::mark_threats(const std::array<int, 128> &cost,
+                            std::array<bool, 90> &targets) const {
+  // A legal position always leaves the nonmoving general safe. Check
+  // for a pin only if the capture would mark a new valuable target.
+  const Side enemy = other(turn);
+  generate_side<true>(*this, enemy, [&](Move m) {
+    if (!targets[m.to] &&
+        cost[unsigned(piece[m.to])] > cost[unsigned(piece[m.from])] &&
+        !exposes_general(*this, enemy, false, m))
+      targets[m.to] = true;
+  });
+}
+
 std::vector<Move> Position::tactical(bool &has_legal) const {
   std::vector<Move> moves;
   moves.reserve(12);
   generate_side<true>(*this, turn, [&](Move m) { moves.push_back(m); });
-  // Escape ordering flips the turn on a legal position. The nonmoving
-  // general is safe, so a stale true flag only forces the full check.
   std::erase_if(moves, [&](Move m) {
     return exposes_general(*this, turn, in_check, m);
   });
