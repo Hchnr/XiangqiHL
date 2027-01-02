@@ -454,7 +454,8 @@ int Model::score(const Position &p) const {
   Material material;
   auto add = [&](int k, int x) { sum += x * weights[k]; };
   if (active) {
-    terms<true>(p, material, opt[Mobility], opt[Tactical], add);
+    // With geometric control enabled, hit() also scores the tactical terms.
+    terms<true>(p, material, opt[Mobility], opt[Tactical] && !(active & 4), add);
     relations_for(p, material, active, opt[Mobility],
                   [&](int k, int x) { sum += interaction[k] * x; });
   } else
@@ -582,6 +583,18 @@ void Model::set(const std::vector<int> &v) {
   std::copy_n(v.begin(), Options, opt.begin());
   std::copy_n(v.begin() + Options, features, weights.begin());
   std::copy_n(v.begin() + Options + features, squares, policy.begin());
+  // Rooks, horses and cannons use the same occupied targets for mobility
+  // and control. Fold their five tactical bonuses into the control weights
+  // only when the input model already requests that group.
+  if ((active & 4) && opt[Mobility] && opt[Tactical]) {
+    for (int t = 0; t < 3; ++t) {
+      for (int j = 0; j < 3; ++j) {
+        interaction[399 + 7 * t + j] += weights[372];
+        interaction[448 + 7 * t + j] += weights[373 + j];
+      }
+      interaction[448 + 7 * t + 6] += weights[376];
+    }
+  }
 }
 std::vector<int> load_model(const std::string &path) {
   std::ifstream in(path);
