@@ -29,6 +29,7 @@ from tune.recipes import (
     PROTECT,
     QDEPTH,
     QFILTER,
+    QREPLY,
     RELABEL,
     RELABEL_WEIGHTS,
     RETREAT,
@@ -51,6 +52,24 @@ from tune.recipes import (
 
 
 class Frontier(unittest.TestCase):
+    def test_switches_after_evasions(self):
+        base, models = screen.SERIES["qreply"].models()
+        parent = read("models/dev595/s259.txt", S259, V16)
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(retest.slate("qreply"), (QREPLY, (0, 4)))
+        self.assertEqual(list(models), list(range(295, 301)))
+        self.assertEqual(parent[SIZE + 4 : SIZE + 7], [12, 0, 0])
+        for slot in QREPLY:
+            expected = parent.copy()
+            offset, reduce = divmod(slot - 295, 2)
+            expected[SIZE + 4] = 14 + offset
+            expected[SIZE + 6] = reduce
+            self.assertEqual(models[slot][1], expected)
+            self.assertEqual(screen.parent_sha(slot), S259)
+            self.assertEqual(screen.primary(slot, base), parent)
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [294, 295], False)
+
     def test_exposure_changes_only_threat_weights(self):
         base, models = screen.SERIES["exposure"].models()
         parent = read("models/dev595/s259.txt", S259, V16)

@@ -42,7 +42,8 @@ PROTECT = range(270, 271)
 ROOT_REDUCTION = range(271, 279)
 QFILTER = range(279, 287)
 EXPOSURE = range(287, 295)
-S259_SLOTS = range(CAPTURES.start, EXPOSURE.stop)
+QREPLY = range(295, 301)
+S259_SLOTS = range(CAPTURES.start, QREPLY.stop)
 S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -865,3 +866,16 @@ def exposure_variants():
             label = f"S259 targets={targets} undefended={-penalty} rook={attack}"
             trials.append((label, v))
     return base, dict(zip(EXPOSURE, trials, strict=True))
+
+
+def qreply_variants():
+    """S295–300 cross the evasion filter with internal capture reductions."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(QREPLY.start, base)
+    trials = []
+    for probe, reduction in product((14, 15, 16), (0, 1)):
+        v = parent.copy()
+        v[SIZE + 4] = probe
+        v[SIZE + 6] = reduction
+        trials.append((f"S259 probe={probe} capture_reduction={reduction}", v))
+    return base, dict(zip(QREPLY, trials, strict=True))
