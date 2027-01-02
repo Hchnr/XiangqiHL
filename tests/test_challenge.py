@@ -15,6 +15,7 @@ from tune.openings import (
     FRONTIER_SHA,
     PHASE_SHA,
     PROBE_SHA,
+    RELABEL_SHA,
     RETREAT_SHA,
     SCALE_SHA,
     SCOUT_SHA,
@@ -90,6 +91,7 @@ class Challenge(unittest.TestCase):
             (205, 11, "retreat", RETREAT_SHA, "S156", 11),
             (211, 13, "retreat", RETREAT_SHA, "S156", 11),
             (213, 15, "wing", WING_SHA, "S156", 11),
+            (221, 11, "relabel", RELABEL_SHA, "S156", 11),
         ):
             if group == "frontier":
                 # Exercise the v8 handshake independently of candidate ordering.

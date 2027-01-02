@@ -26,7 +26,8 @@ COMBINED = range(189, 197)
 SCOUT = range(197, 205)
 RETREAT = range(205, 213)
 WING = range(213, 221)
-S156_SLOTS = range(SCALE.start, WING.stop)
+RELABEL = range(221, 229)
+S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
@@ -647,3 +648,31 @@ def wing_variants():
             v = prefix + [round(step * x) for x in values]
             out.append((f"S{slot} {name} x {step}", v))
     return base, dict(zip(WING, out, strict=True))
+
+
+RELABEL_FITS = {
+    "root_huber": "5ed9bf4a56f32beb662b8fa66205041e2344f39363266a72f61ebbef7e7f02f2",
+    "root_clip": "d8cc3b9f9af8d0ec44ad234d83ee649048e0415eb31816dc318c88d7a1b8129b",
+}
+# Model offsets for tune.relations.THREATS. Screening works without NumPy.
+RELABEL_WEIGHTS = {
+    *range(W + 372, W + 376),
+    *range(EXTRA + 399, EXTRA + 497),
+    *range(EXTRA + 546, EXTRA + 588),
+}
+
+
+def relabel_variants():
+    """S221–228 scale two threat evaluations fitted to S156 search differences."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(RELABEL.start, base)
+    out = []
+    for name, sha in RELABEL_FITS.items():
+        fitted = read(f"models/dev595/{name}.txt", sha, len(parent))
+        delta = [b - a for a, b in zip(parent, fitted, strict=True)]
+        if any(d and i not in RELABEL_WEIGHTS for i, d in enumerate(delta)):
+            raise ValueError(f"unexpected coefficient outside THREATS in {name}")
+        for factor in (1, 0.5, 0.25, 1.5):
+            v = [a + round(factor * d) for a, d in zip(parent, delta, strict=True)]
+            out.append((f"S156 {name} x {factor}", v))
+    return base, dict(zip(RELABEL, out, strict=True))

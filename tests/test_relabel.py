@@ -112,3 +112,43 @@ class Relabel(unittest.TestCase):
         self.assertEqual(
             first.run.call_args_list[2].kwargs, dict(nodes=96000, depth=7, force="h2e2")
         )
+
+    def test_root_reference_uses_the_full_history(self):
+        import xq_native as xq
+        from learn.model import engine
+        from tune.recipes import relabel_variants
+        from tune.relabel import _validate_block, parent
+
+        # Two training cases, HL600 index 1540 and HL300 index 3701.
+        histories = [
+            (
+                "b2b5 h7h6 g0e2 b7b8 b0c2 e6e5 a3a4 c9e7 c3c4 b9d8 "
+                "h0f1 h9g7 c2d4 g6g5 c4c5 e5e4 d4c6 d8c6 c5c6 e4e3 "
+                "b5e5 b8e8 e5e8 d9e8 f1e3 a9d9 c6d6 d9d6 a0b0 h6e6 "
+                "b0b9 e8d9 f0e1 d6d3 h2h3 i9h9 e3f5 h9h3 f5g7 e6e3 "
+                "i0f0 f9e8 b9b6 d3d1 g7f5 e3e4 f5d6 e4e3 b6a6 d1d3 "
+                "a6c6 h3g3 i3i4 g3g4 d6f5 e3e5 c6e6 g4e4 f0f2 g5g4"
+            ).split(),
+            (
+                "g0e2 g9e7 e3e4 h9g7 h2h5 h7i7 i0i1 b7a7 b2b3 a9a8 "
+                "a0a1 b9c7 a3a4 a8h8 i1h1 h8b8 a1b1 g6g5 h5h6 a7a4 "
+                "h6c6 b8b6 h1h7 b6c6 h7g7 c6c3 b3b8 i7i3 b1b4 i9i8 "
+                "b0a2 c3a3 b4b7 c7d5 a2b0 a3g3 b8b9 i8i7 g7g8 d5f4"
+            ).split(),
+        ]
+        profiles = [parent(), relabel_variants()[1][225][1]]
+        self.assertEqual(
+            _validate_block((profiles, histories)),
+            [
+                (["e2g4", "f5h6"], {"e2g4": -23, "f5h6": 794}),
+                (["b7d7", "g8d8"], {"b7d7": 805, "g8d8": -134}),
+            ],
+        )
+        g = xq.Game()
+        for move in histories[0]:
+            g.push(move)
+        # Loading only the final board hides the first disagreement.
+        fen_only = xq.Game(g.fen())
+        for v in profiles:
+            report = engine(v).run(fen_only, nodes=4000, depth=64)
+            self.assertEqual(report["lines"][0][1][0], "f5h6")
