@@ -103,6 +103,18 @@ class PublishedResults(unittest.TestCase):
                 reports["target", "S156", opponent], dict(mean=mean, low=lo, high=hi)
             )
 
+        s225 = reports["target", "S225", "Pikafish300"]
+        self.assertEqual((s225["w"], s225["d"], s225["l"]), (354, 54, 104))
+        for opponent, mean, lo, hi in (
+            ("S156", 0.033203125, -0.0166015625, 0.08203125),
+            ("S70", 0.0791015625, 0.0263671875, 0.130859375),
+            ("S46", 0.1357421875, 0.0849609375, 0.1865234375),
+            ("R595", 0.1474609375, 0.09765625, 0.1982421875),
+        ):
+            self.assertEqual(
+                reports["target", "S225", opponent], dict(mean=mean, low=lo, high=hi)
+            )
+
     def test_external_alignment_and_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scores.csv"
@@ -111,6 +123,7 @@ class PublishedResults(unittest.TestCase):
             b = [f"target,R595,Pikafish300,{i},P,0,0.5\n" for i in range(256)]
             c = [f"target,S70,Pikafish300,{i},P,1,1\n" for i in range(256)]
             d = [f"target,S156,Pikafish300,{i},P,0.5,0.5\n" for i in range(256)]
+            e = [f"target,S225,Pikafish300,{i},P,1,0.5\n" for i in range(256)]
             path.write_text(header + "".join(a + b))
             self.assertEqual(
                 results(path)["target", "S46", "R595"],
@@ -124,7 +137,16 @@ class PublishedResults(unittest.TestCase):
             reports = results(path)
             for opponent, mean in (("S70", -0.5), ("S46", -0.25), ("R595", 0.25)):
                 self.assertEqual(reports["target", "S156", opponent]["mean"], mean)
+            path.write_text(header + "".join(e + d + a + b + c))
+            reports = results(path)
+            self.assertEqual(reports["target", "S225", "S156"]["mean"], 0.25)
+            self.assertEqual(reports["target", "S225", "S70"]["mean"], -0.25)
+            self.assertEqual(reports["target", "S225", "S46"]["mean"], 0)
+            self.assertEqual(reports["target", "S225", "R595"]["mean"], 0.5)
             for rows, error in (
+                (a + b + c + e, "unpaired"),
+                (a + b + c + d + e[::-1], "unpaired"),
+                (a + b + c + d + e[:-1], "incomplete"),
                 (a + b + d, "unpaired"),
                 (a + b + c + d[::-1], "unpaired"),
                 (a + b + c + d[:-1], "incomplete"),

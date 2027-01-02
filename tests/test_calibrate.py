@@ -19,8 +19,8 @@ class Calibration(unittest.TestCase):
             op, key, _, _ = task
             self.assertEqual(roles, [key.split("-")[0], "pika"])
             self.assertEqual(mode, calibrate.BUDGET)
-            if roles[0] in ("S70", "S156"):
-                version = 7 if roles[0] == "S70" else 11
+            version = {"S70": 7, "S156": 11, "S225": 11}.get(roles[0])
+            if version is not None:
                 self.assertEqual(names[roles[0]], f"XiangqiHL HL v0.0.{version}")
             return (
                 dict(
@@ -40,13 +40,15 @@ class Calibration(unittest.TestCase):
                 for pair, sha in result.values():
                     self.assertEqual((pair["family"], sha), ("one", "digest"))
                     self.assertNotIn("trace", pair["games"][0])
-            for role in ("S70", "S156"):
+            for role in ("S70", "S156", "S225"):
                 row = calibrate.family(
                     (0, dict(family_id="one"), None, None, None), roles=[role]
                 )
                 self.assertEqual(list(row), [role])
         with self.assertRaisesRegex(ValueError, "distinct"):
             calibrate.run(None, None, None, [1, 1])
+        with self.assertRaisesRegex(ValueError, "one calibration mode"):
+            calibrate.run(None, None, None, [], window=(), relabel=())
 
     def test_challenge_bindings(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -132,10 +134,67 @@ class Calibration(unittest.TestCase):
             binary.write_bytes(b"unexpected")
             with self.assertRaisesRegex(ValueError, "S156 challenge"):
                 calibrate.window_inputs(root, new, window, binary)
+            self.check_relabel_bindings(root, new, window, binary, bound, trial)
             config["files"][0] = "unbound"
             (source / "manifest.json").write_bytes(encoded(config))
             with self.assertRaisesRegex(ValueError, "changed S70"):
                 calibrate.window_inputs(root, new, window, binary)
+
+    def check_relabel_bindings(self, root, prior, window, binary, bound, trial):
+        relabel = root / "relabel"
+        clock = relabel / "challenge"
+        clock.mkdir(parents=True)
+        pool = relabel / "pools.json"
+        pool.write_bytes(b"relabel openings")
+        old = window / "calibration"
+        old.mkdir()
+        config = calibrate.calibration_manifest(bound, calibrate.WINDOW)
+        (old / "manifest.json").write_bytes(encoded(config))
+        report = dict(S156=trial, S70=trial)
+        (old / "report.json").write_bytes(encoded(report))
+        model = Path("models/dev595/s225.txt")
+        candidate = clock / "trial.txt"
+        candidate.write_bytes(model.read_bytes())
+        # The S156 executable has already been replaced. Only S225 needs
+        # its original timed executable for the new fixed-node games.
+        binary.write_bytes(b"relabel build")
+        binding = dict(
+            slot=225,
+            model=calibrate.S225,
+            parent=calibrate.S156,
+            roles=["S225", "S156"],
+            names={"S225": "XiangqiHL HL v0.0.11", "S156": "XiangqiHL HL v0.0.11"},
+            files=[digest(binary), digest(model), bound[1]],
+            clock=[10000, 100],
+            pools=digest(pool),
+        )
+        manifest = clock / "manifest.json"
+        manifest.write_bytes(encoded(binding))
+
+        def check():
+            return calibrate.relabel_inputs(root, prior, window, relabel, binary)
+
+        with patch.object(calibrate, "RELABEL_SHA", digest(pool)):
+            with self.assertRaisesRegex(ValueError, "separate"):
+                calibrate.relabel_inputs(root, prior, window, window, binary)
+            paths, frozen, _, _, saved = check()
+            self.assertEqual(saved, report)
+            self.assertEqual(paths[:2], [binary, model.resolve()])
+            self.assertEqual(frozen, [digest(p) for p in paths])
+            for path, value, error in (
+                (pool, b"other", "S225 opening pool"),
+                (binary, b"other", "S225 challenge"),
+                (candidate, b"other", "S225 challenge"),
+                (manifest, encoded(dict(binding, names={})), "S225 challenge"),
+                (manifest, encoded(dict(binding, pools="other")), "S225 challenge"),
+                (old / "manifest.json", b"{}", "changed S156"),
+                (old / "report.json", encoded(dict(report, S70={})), "unpaired S156"),
+            ):
+                original = path.read_bytes()
+                path.write_bytes(value)
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, error):
+                    check()
+                path.write_bytes(original)
 
     def fixture(self, role):
         moves = ["b0c2", "b9c7", "c2b0", "c7b9"] * 2
@@ -213,12 +272,26 @@ class Calibration(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("numpy"), "bootstrap requires NumPy")
     def test_window_only_schedules_s156(self):
+        self.check_schedule("window", "S156")
+
+    @unittest.skipUnless(find_spec("numpy"), "bootstrap requires NumPy")
+    def test_relabel_only_schedules_s225(self):
+        self.check_schedule("relabel", "S225")
+
+    def check_schedule(self, mode, active):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             prior, current = root / "prior", root / "current"
             current.mkdir()
             records = {}
-            for role, directory in (("Trial", root), ("R595", root), ("S70", prior)):
+            sources = {"Trial": root, "R595": root, "S70": prior}
+            comparisons = [timed.ROLES, calibrate.CHALLENGE]
+            chain = [prior, current]
+            if mode == "relabel":
+                sources["S156"] = root / "window"
+                comparisons.append(calibrate.WINDOW)
+                chain.insert(1, sources["S156"])
+            for role, directory in sources.items():
                 op, _, games = self.fixture(role)
                 file = directory / "calibration" / f"{role}-000.gz"
                 file.parent.mkdir(parents=True, exist_ok=True)
@@ -228,10 +301,7 @@ class Calibration(unittest.TestCase):
                         dict(family="one", games=games), digest(file), role
                     )
                 ]
-            reports = [
-                calibrate.summarize([op], records, roles)
-                for roles in (timed.ROLES, calibrate.CHALLENGE)
-            ]
+            reports = [calibrate.summarize([op], records, roles) for roles in comparisons]
             pools = root / "pools.json"
             pools.write_bytes(encoded(dict(target=[op])))
             files = [pools, pools]
@@ -242,7 +312,7 @@ class Calibration(unittest.TestCase):
                 patch.object(calibrate, "SHA", digest(pools)),
                 patch.object(
                     calibrate,
-                    "window_inputs",
+                    f"{mode}_inputs",
                     return_value=(files, [digest(pools)] * 2, *reports),
                 ),
                 patch.object(calibrate, "Pool") as pool,
@@ -261,13 +331,13 @@ class Calibration(unittest.TestCase):
                         pools,
                         None,
                         [min(os.sched_getaffinity(0))],
-                        window=(prior, current),
+                        **{mode: tuple(chain)},
                     )
 
-                reports[1]["difference"]["mean"] = 0.5
+                reports[-1]["difference"]["mean"] = 0.5
                 with self.assertRaisesRegex(ValueError, "comparisons disagree"):
                     run()
-                reports[1]["difference"]["mean"] = 0
+                reports[-1]["difference"]["mean"] = 0
                 saved = file.read_bytes()
                 file.unlink()
                 with self.assertRaises(FileNotFoundError):
@@ -275,10 +345,13 @@ class Calibration(unittest.TestCase):
                 self.assertFalse(file.exists())
                 play.assert_not_called()
                 file.write_bytes(saved)
-                play.return_value = records["S70"][0]
+                play.return_value = records[comparisons[-1][0]][0]
                 run()
-                self.assertEqual(play.call_args.kwargs["roles"], ["S156", "pika"])
-                self.assertEqual(play.call_args.args[0][1], "S156-000")
+                self.assertEqual(play.call_args.kwargs["roles"], [active, "pika"])
+                _, key, dest, commands = play.call_args.args[0]
+                self.assertEqual(key, f"{active}-000")
+                self.assertEqual(dest, current / "calibration")
+                self.assertEqual(list(commands), [active])
                 with self.assertRaises(FileNotFoundError):
                     run()  # A completed report cannot authorize a missing pair.
                 play.assert_called_once()
