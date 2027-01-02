@@ -24,6 +24,9 @@ if(XQ_PYTHON)
     pybind11_add_module(xq_native rules/bindings.cpp)
     target_link_libraries(xq_native PRIVATE xq_search)
     enable_testing()
+    add_executable(test_time_control tests/time_control.cpp)
+    target_link_libraries(test_time_control PRIVATE xq_search)
+    add_test(NAME time_control COMMAND test_time_control)
     add_test(NAME regression COMMAND "${Python_EXECUTABLE}" -m unittest discover -s tests -v)
     set_tests_properties(regression PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"

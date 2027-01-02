@@ -72,6 +72,51 @@ class Workflow(unittest.TestCase):
             _, info = think(u, forced, forced.legal(), clock)
             self.assertGreater(info["nodes"], 2)
 
+    def test_adaptive_time_uses_only_the_moving_sides_game_clock(self):
+        exe = Path(native).with_name("b0")
+        # Both quiet king moves reach the draw limit, so all 64 completed
+        # iterations agree. Check the actual target, never scheduler latency.
+        quiet = "3k5/9/9/9/9/9/9/9/R8/5K3 b - - 119 1"
+        forced = quiet.replace("5K3", "4K4")
+        checked = "4k4/9/9/9/3P5/9/9/9/4R4/3K5 b - - 119 1"
+        self.assertEqual(len(Referee(quiet).legal()), 2)
+        self.assertEqual(Referee(forced).legal(), ["d9d8"])
+        self.assertEqual(len(Referee(checked).legal()), 2)
+        with UCI([exe, "--model", "models/dev595/s156.txt"]) as u:
+            self.assertIn("< option name AdaptiveTime type check default false", u.log)
+
+            def run(ms=1400, extra="", fen=quiet):
+                u.new_game()
+                u._send("position fen " + fen)
+                u._send(f"go wtime 2000 btime {ms} winc 0 binc 100{extra}")
+                lines = u._until(lambda s: s.startswith("bestmove"))
+                self.assertIn(lines[-1].split()[1], Referee(fen).legal())
+                return lines
+
+            reference = [run(extra=s) for s in (" nodes 50", " depth 6")]
+            self.assertNotIn("adaptive_ms", "\n".join(run()))
+            u.configure(AdaptiveTime=True)
+            self.assertEqual(
+                [run(extra=s) for s in (" nodes 50", " depth 6")], reference
+            )
+            for ms, target in ((1400, 100), (5000, 203)):
+                self.assertIn(f"info string adaptive_ms {target}", run(ms))
+            for lines in (
+                run(1399),
+                run(5001),
+                run(extra=" movetime 20"),
+                run(extra=" depth 6 nodes 0"),
+                run(fen=checked),
+                run(fen=forced),
+            ):
+                self.assertNotIn("adaptive_ms", "\n".join(lines))
+            u.configure(FastReply=True)
+            self.assertTrue(run(fen=forced)[0].startswith("info depth 1 "))
+            u.configure(MultiPV=2)
+            self.assertNotIn("adaptive_ms", "\n".join(run()))
+            u.configure(MultiPV=1, AdaptiveTime=False)
+            self.assertNotIn("adaptive_ms", "\n".join(run()))
+
     def test_solved_before_limit(self):
         g = Game("4P4/3kC4/9/9/9/2B3B2/9/9/9/4K4 b - - 118 154")
         row = probe(Search(), g, 32000, "test", 0, "fast")

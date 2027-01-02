@@ -1,25 +1,33 @@
 """The time-management trial changes one UCI option on one shared model."""
 
 import gzip
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from bench.archive import digest, encoded
-from tune import reply, timed
+from tune import openings, reply, timed
 
 
 class FastReply(unittest.TestCase):
     def test_paired_options(self):
+        self.assertEqual(reply.ROLES, ["FastReply", "S70"])
+        self.assertEqual(reply.NAMES, dict.fromkeys(reply.ROLES, "XiangqiHL HL v0.0.7"))
+        self.check_options(reply.ROLES, reply.OPTIONS)
+        self.check_options(reply.ADAPTIVE_ROLES, reply.ADAPTIVE_OPTIONS)
+
+    def check_options(self, players, options):
         op = dict(seed=1, family_id="a", moves=[])
+        option = players[0]
         games = []
-        for roles in (reply.ROLES, reply.ROLES[::-1]):
+        for roles in (players, players[::-1]):
             games.append(
                 dict(
                     engine_ids=roles,
                     uci=[
-                        [f"> setoption name FastReply value {str(r == 'FastReply').lower()}"]
+                        [f"> setoption name {option} value {str(r == option).lower()}"]
                         for r in roles
                     ],
                 )
@@ -28,14 +36,20 @@ class FastReply(unittest.TestCase):
             task = op, "pair", Path(folder), {}
             path = Path(folder) / "pair.gz"
             path.write_bytes(gzip.compress(encoded(games)))
-            timed.work(task, roles=reply.ROLES, options=reply.OPTIONS)
+            timed.work(task, roles=players, options=options)
             for log in ([], games[0]["uci"][0], games[1]["uci"][0] * 2):
                 games[1]["uci"][0] = log
                 path.write_bytes(gzip.compress(encoded(games)))
                 with self.assertRaisesRegex(ValueError, "unexpected UCI setting"):
-                    timed.work(task, roles=reply.ROLES, options=reply.OPTIONS)
+                    timed.work(task, roles=players, options=options)
 
     def test_same_binary_and_stage_gates(self):
+        self.check_gates(False, "REPLY_SHA", reply.ROLES, reply.OPTIONS)
+        self.check_gates(
+            True, "ADAPTIVE_SHA", reply.ADAPTIVE_ROLES, reply.ADAPTIVE_OPTIONS
+        )
+
+    def check_gates(self, adaptive, pool_sha, roles, options):
         for smoke, pre, count in (
             (0.54, 0.6, 1),
             (0.546875, 0.5, 2),
@@ -48,22 +62,67 @@ class FastReply(unittest.TestCase):
                 binary = root / "b0"
                 binary.write_bytes(b"fixed")
                 with self.assertRaisesRegex(ValueError, "unexpected opening pool"):
-                    reply.run(root, binary, 1, "confirm")
+                    reply.run(root, binary, 1, "confirm", adaptive=adaptive)
 
                 def run_stage(pools, dest, commands, paths, hashes, n, stages, **kw):
-                    self.assertEqual(commands["FastReply"], commands["S70"])
+                    self.assertEqual(commands[roles[0]], commands[roles[1]])
                     self.assertEqual(paths[0], binary)
                     self.assertEqual(hashes, [digest(p) for p in paths])
-                    self.assertEqual(kw["options"], reply.OPTIONS)
+                    self.assertEqual(kw["roles"], roles)
+                    self.assertEqual(kw["options"], options)
                     (stage,) = stages
                     score = {"smoke": smoke, "pre": pre, "confirm": 0.5}[stage]
                     (dest / f"{stage}.json").write_bytes(encoded(dict(score=score)))
 
-                with patch.object(reply, "REPLY_SHA", digest(pool)), patch.object(
+                with patch.object(reply, pool_sha, digest(pool)), patch.object(
                     timed, "run_stages", side_effect=run_stage
                 ) as play:
-                    reply.run(root, binary, 1, "confirm")
+                    reply.run(root, binary, 1, "confirm", adaptive=adaptive)
                     self.assertEqual(play.call_count, count)
+
+    def test_adaptive_binding_and_resume(self):
+        start, sizes, _, sha = openings.POOLS["adaptive"]
+        self.assertEqual((start, sha), (287532001, reply.ADAPTIVE_SHA))
+        self.assertEqual(sizes, dict(smoke=64, pre=256, confirm=256))
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pool, binary = root / "pools.json", root / "b0"
+            pool.write_bytes(encoded({}))
+            binary.write_bytes(b"fixed")
+            model = Path("models/dev595/s156.txt").resolve()
+            roles = ["AdaptiveTime", "S156"]
+            options = {
+                "AdaptiveTime": {"AdaptiveTime": True},
+                "S156": {"AdaptiveTime": False},
+            }
+            with patch.object(reply, "ADAPTIVE_SHA", digest(pool)), patch.object(
+                timed, "run_stages", side_effect=RuntimeError("interrupted")
+            ) as play:
+                with self.assertRaisesRegex(ValueError, "one shared binary"):
+                    reply.run(root, binary, 1, "smoke", baseline=binary, adaptive=True)
+                with self.assertRaisesRegex(ValueError, "unexpected opening pool"):
+                    reply.run(root, binary, 1, "smoke")
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    reply.run(root, binary, 1, "smoke", adaptive=True)
+                _, dest, commands, paths, hashes, _, stages = play.call_args.args
+                self.assertEqual((dest, stages), (root / "adaptive", ["smoke"]))
+                command = [str(binary), "--model", str(model)]
+                self.assertEqual(commands, dict.fromkeys(roles, command))
+                self.assertEqual(paths, [binary, model, pool, Path(reply.xq.__file__)])
+                self.assertEqual(play.call_args.kwargs["sizes"], sizes)
+                manifest = json.loads((dest / "manifest.json").read_bytes())
+                self.assertEqual(manifest["model"], reply.S156)
+                self.assertEqual(manifest["files"], hashes)
+                self.assertEqual(manifest["pools"], digest(pool))
+                self.assertEqual(manifest["roles"], roles)
+                self.assertEqual(
+                    manifest["names"], dict.fromkeys(roles, "XiangqiHL HL v0.0.11")
+                )
+                self.assertEqual(manifest["options"], options)
+                binary.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "conflicting archive"):
+                    reply.run(root, binary, 1, "smoke", adaptive=True)
+                play.assert_called_once()
 
     def test_builds_require_distinct_binaries_and_their_own_pool(self):
         with tempfile.TemporaryDirectory() as folder:

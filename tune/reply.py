@@ -1,4 +1,4 @@
-"""Paired 10+0.1 tests of FastReply or two different binaries with S70 weights."""
+"""Paired 10+0.1 tests of FastReply, AdaptiveTime or two different binaries."""
 
 import argparse
 import fcntl
@@ -9,38 +9,57 @@ from pathlib import Path
 import xq_native as xq
 
 from bench.archive import digest
-from hl.layout import SIZE
 from tools.confirm600 import CLOCK, write_once
 from tune import timed
-from tune.openings import BUILD_SHA, BUILD_SIZES, REPLY_SHA, REPLY_SIZES
-from tune.recipes import S70, read
+from tune.challenge import PARENTS, VERSIONS
+from tune.openings import (
+    ADAPTIVE_SHA,
+    ADAPTIVE_SIZES,
+    BUILD_SHA,
+    BUILD_SIZES,
+    REPLY_SHA,
+    REPLY_SIZES,
+)
+from tune.recipes import S70, S156, read
 
-ROLES = ["FastReply", "S70"]
-OPTIONS = {role: {"FastReply": role == "FastReply"} for role in ROLES}
-NAMES = dict.fromkeys(ROLES, "XiangqiHL HL v0.0.7")
+
+def policy(option, parent):
+    opponent, size = PARENTS[parent]
+    roles = [option, opponent]
+    options = {role: {option: role == option} for role in roles}
+    return roles, dict.fromkeys(roles, VERSIONS[size]), options
+
+
+ROLES, NAMES, OPTIONS = policy("FastReply", S70)
+ADAPTIVE_ROLES, ADAPTIVE_NAMES, ADAPTIVE_OPTIONS = policy("AdaptiveTime", S156)
 STAGES = tuple(REPLY_SIZES)
 
 
-def run(root, binary, workers, through, *, baseline=None):
-    pool = root / "pools.json"
-    expected, sizes = (
-        (REPLY_SHA, REPLY_SIZES) if baseline is None else (BUILD_SHA, BUILD_SIZES)
-    )
-    if digest(pool) != expected:
-        raise ValueError("unexpected opening pool")
-    pools = json.loads(pool.read_bytes())
-    model = Path("models/dev595/s70.txt").resolve()
-    read(model, S70, SIZE + 6)
-    if baseline is None:
+def run(root, binary, workers, through, *, baseline=None, adaptive=False):
+    if adaptive and baseline is not None:
+        raise ValueError("AdaptiveTime requires one shared binary")
+    if adaptive:
+        expected, sizes, parent = ADAPTIVE_SHA, ADAPTIVE_SIZES, S156
+        roles, names, options = ADAPTIVE_ROLES, ADAPTIVE_NAMES, ADAPTIVE_OPTIONS
+        dest = root / "adaptive"
+    elif baseline is None:
+        expected, sizes, parent = REPLY_SHA, REPLY_SIZES, S70
         roles, names, options = ROLES, NAMES, OPTIONS
-        binaries = [binary]
         dest = root / "reply"
     else:
+        expected, sizes, parent = BUILD_SHA, BUILD_SIZES, S70
         roles = ["NativeS70", "S70"]
         names = dict.fromkeys(roles, NAMES["S70"])
         options = None
-        binaries = [binary, baseline]
         dest = root / "builds"
+    pool = root / "pools.json"
+    if digest(pool) != expected:
+        raise ValueError("unexpected opening pool")
+    pools = json.loads(pool.read_bytes())
+    opponent, size = PARENTS[parent]
+    model = Path(f"models/dev595/{opponent.lower()}.txt").resolve()
+    read(model, parent, size)
+    binaries = [binary] if baseline is None else [binary, baseline]
     paths = [*binaries, model, pool, Path(xq.__file__)]
     frozen = [digest(p) for p in paths]
     if baseline is not None and frozen[0] == frozen[1]:
@@ -56,7 +75,7 @@ def run(root, binary, workers, through, *, baseline=None):
         write_once(
             dest / "manifest.json",
             dict(
-                model=S70,
+                model=parent,
                 files=frozen,
                 pools=expected,
                 clock=CLOCK,
@@ -94,10 +113,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("binary", type=Path)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--baseline",
         type=Path,
         help="compare the native binary with this baseline on the builds pool",
+    )
+    modes.add_argument(
+        "--adaptive",
+        action="store_true",
+        help="compare AdaptiveTime on and off using S156 and the adaptive pool",
     )
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--through", choices=STAGES, default="smoke")
@@ -108,4 +133,5 @@ if __name__ == "__main__":
         args.workers,
         args.through,
         baseline=args.baseline.resolve() if args.baseline else None,
+        adaptive=args.adaptive,
     )
