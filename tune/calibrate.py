@@ -27,7 +27,7 @@ from tune.openings import (
     TEMPO_SHA,
     WINDOW_SHA,
 )
-from tune.recipes import PARENT, S46, S70, S156, S225, S244, S259, S266, V15, read
+from tune.recipes import PARENT, S46, S70, S156, S225, S244, S259, S266, V16, read
 from tune.timed import NAMES, ROLES, verify, work
 
 BUDGET = "300"
@@ -43,9 +43,9 @@ ENGINE_NAMES = {
     "S70": VERSIONS[SIZE + 6],
     "S156": VERSIONS[WINDOW_SIZE],
     "S225": VERSIONS[WINDOW_SIZE],
-    "S244": VERSIONS[V15 + 1],
-    "S259": VERSIONS[V15 + 1],
-    "S266": VERSIONS[V15 + 1],
+    "S244": VERSIONS[V16],
+    "S259": VERSIONS[V16],
+    "S266": VERSIONS[V16],
 }
 
 
@@ -305,7 +305,7 @@ def _v16_inputs(root, prior, window, relabel, binary, directories):
             model,
             parent,
             pool_sha,
-            size=V15 + 1,
+            size=V16,
         )
         source, previous = current, roles
     if digest(binary) != build:

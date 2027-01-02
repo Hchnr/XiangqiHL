@@ -80,7 +80,7 @@ class Tempo(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "tempo"):
                 trial.configure(V15 + [value])
         with self.assertRaises(ValueError):
-            trial.configure(V15 + [1, 0])
+            trial.configure(V15 + [1, 0, 0])
         # Every legacy suffix, plus the no-model baseline, clears tempo.
         g = xq.Game()
         sizes = [V4, SIZE, SIZE + 4, SIZE + 6, SIZE + 8, len(PARENT) - 226]

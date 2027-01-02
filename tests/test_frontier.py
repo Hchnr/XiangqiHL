@@ -37,7 +37,8 @@ from tune.recipes import (
     SCALE,
     SCOUT,
     TEMPO,
-    V15,
+    V16,
+    V17,
     WINDOW,
     WING,
     frontier_variants,
@@ -47,15 +48,14 @@ from tune.recipes import (
 
 class Frontier(unittest.TestCase):
     def test_distinct_models_and_splits(self):
-        # Padding older model formats to v16 is a no-op. Reject such duplicates.
-        v16 = V15 + 1
+        # Padding older model formats to v17 is a no-op. Reject such duplicates.
         seen = set()
         for spec in screen.SERIES.values():
             _, models = spec.models()
             for _, v in models.values() if isinstance(models, dict) else models:
                 engine(v)
-                self.assertLessEqual(len(v), v16)
-                key = identity(v + [0] * (v16 - len(v)))
+                self.assertLessEqual(len(v), V17)
+                key = identity(v + [0] * (V17 - len(v)))
                 self.assertNotIn(key, seen)
                 seen.add(key)
         final_slot = max(s.slots.stop for s in screen.SERIES.values())
@@ -126,7 +126,7 @@ class Frontier(unittest.TestCase):
         self.assertEqual(list(models), list(range(245, 253)))
         self.assertEqual(retest.slate("bonus"), (BONUS, (0, 4)))
         self.assertNotEqual(spec.sha, screen.pool_sha(244))
-        parent = read("models/dev595/s244.txt", S244, V15 + 1)
+        parent = read("models/dev595/s244.txt", S244, V16)
         self.assertEqual(parent, screen.tempo_variants()[1][244][1])
         for i, bonus in enumerate((18, 20, 22, 24, 28, 32, 40, 48), 245):
             label, v = models[i]
@@ -164,7 +164,7 @@ class Frontier(unittest.TestCase):
     def test_capture_history_and_fork_checks(self):
         spec = screen.SERIES["captures"]
         base, models = spec.models()
-        parent = read("models/dev595/s259.txt", S259, V15 + 1)
+        parent = read("models/dev595/s259.txt", S259, V16)
         self.assertEqual(parent, screen.qdepth_variants()[1][259][1])
         self.assertEqual(retest.slate("captures"), (CAPTURES, (0, 4)))
         self.assertEqual(list(models), list(range(261, 269)))

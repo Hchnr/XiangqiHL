@@ -15,6 +15,8 @@ class PairedLeaves(unittest.TestCase):
 
         base = reference_model("S259")
         search = engine(base)
+        padded = base + [0]
+        v17 = engine(padded)
         weights = base[W:PRIOR] + base[EXTRA:SOURCE]
         balance = base[V11 - 226 : V11 - 1]
         game = xq.Game()
@@ -27,6 +29,9 @@ class PairedLeaves(unittest.TestCase):
                 self.assertIsNotNone(row)
                 score, features, (red, black), tempo = row
                 self.assertEqual(tempo, bonus)
+                again = leaf_terms(v17, padded, game, move)
+                self.assertIsNotNone(again)
+                self.assertEqual((again[0], again[3]), (score, bonus))
                 static = int(features @ weights) + balance[red] - balance[black]
                 self.assertEqual(score, side * static + bonus)
                 self.assertEqual(game.state(), state)

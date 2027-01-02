@@ -36,7 +36,7 @@ def stable_leaf(search, base, game, move):
 
 def leaf_terms(search, base, game, move):
     """Also expose the root-relative tempo, absent from the raw features."""
-    tempo = base[V15] if len(base) == V15 + 1 else 0
+    tempo = base[V15] if len(base) > V15 else 0
     search.clear()
     result = search.run(game, nodes=16000, depth=DEPTH, force=move)
     score, pv, exact = result["lines"][0]

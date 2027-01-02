@@ -550,7 +550,7 @@ void Model::set(const std::vector<int> &v) {
       v.size() != v7size && v.size() != v8size && v.size() != v9size &&
       v.size() != v10size && v.size() != v11size && v.size() != v12size &&
       v.size() != v13size && v.size() != v14size && v.size() != v15size &&
-      v.size() != v16size)
+      v.size() != v16size && v.size() != v17size)
     throw std::invalid_argument("model shape");
   for (int n : v)
     if (n > 2000 || n < -2000)
@@ -595,10 +595,14 @@ void Model::set(const std::vector<int> &v) {
     throw std::invalid_argument("scout settings");
   if (v.size() >= v16size && (v[v15size] < -64 || v[v15size] > 64))
     throw std::invalid_argument("tempo");
+  if (v.size() >= v17size && (v[v16size] < 0 || v[v16size] > 64))
+    throw std::invalid_argument("continuation rate");
   *this = Model{};
   enabled = true;
   if (v.size() >= v16size)
     tempo = v[v15size];
+  if (v.size() >= v17size)
+    continuation_rate = v[v16size];
   root_pvs = v.size() >= v11size && v[v10size];
   if (v.size() >= v12size) {
     std::copy_n(v.begin() + v11size, scale_bins, scale.begin());

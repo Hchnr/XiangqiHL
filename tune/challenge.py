@@ -13,7 +13,20 @@ from hl.layout import SIZE
 from learn.model import identity
 from tools.confirm600 import CLOCK, model_bytes, write_once
 from tune import timed
-from tune.recipes import S46, S70, S156, S225, S244, S259, V11, V15, parent_sha, read
+from tune.recipes import (
+    S46,
+    S70,
+    S156,
+    S225,
+    S244,
+    S259,
+    V11,
+    V15,
+    V16,
+    V17,
+    parent_sha,
+    read,
+)
 from tune.retest import plan
 from tune.screen import SERIES, load_series
 
@@ -23,8 +36,8 @@ PARENTS = {
     S70: ("S70", SIZE + 6),
     S156: ("S156", V11),
     S225: ("S225", V11),
-    S244: ("S244", V15 + 1),
-    S259: ("S259", V15 + 1),
+    S244: ("S244", V16),
+    S259: ("S259", V16),
 }
 VERSIONS = {
     SIZE + 4: "XiangqiHL HL v0.0.6",
@@ -37,7 +50,8 @@ VERSIONS = {
     SIZE + 8 + 588 + 225 + 1 + 75 + 175: "XiangqiHL HL v0.0.13",
     SIZE + 8 + 588 + 225 + 1 + 75 + 175 + 2: "XiangqiHL HL v0.0.14",
     V15: "XiangqiHL HL v0.0.15",
-    V15 + 1: "XiangqiHL HL v0.0.16",
+    V16: "XiangqiHL HL v0.0.16",
+    V17: "XiangqiHL HL v0.0.17",
 }
 
 

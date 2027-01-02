@@ -41,6 +41,8 @@ S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
 V11 = SIZE + 8 + 588 + 225 + 1
 V15 = V11 + 75 + 175 + 2 + 16
+V16 = V15 + 1
+V17 = V16 + 1
 FITS = {
     "leaf": "00e7462aba6c5517d26b2ff137b3d02d0e9cd1821403331ae3693b7a97db36db",
     "order": "13b5094ca5d2713beeee0c1055690a00c43d641993dfc03c4b5a6bec48950f43",
@@ -71,9 +73,9 @@ def parent_sha(slot):
 
 def primary(slot, base):
     if slot in CAPTURES:
-        return read("models/dev595/s259.txt", S259, V15 + 1)
+        return read("models/dev595/s259.txt", S259, V16)
     if slot in BONUS:
-        return read("models/dev595/s244.txt", S244, V15 + 1)
+        return read("models/dev595/s244.txt", S244, V16)
     if slot in S225_SLOTS:
         return read("models/dev595/s225.txt", S225, V11)
     if slot in S156_SLOTS:

@@ -704,6 +704,14 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
       if (opt.prune && int(working.size()) >= opt.multi)
         alpha = working[opt.multi - 1].score;
     } else if (opt.prune) {
+      // Compare with the incoming alpha. Even a re-searched move is
+      // excluded if it first received a reduced probe.
+      if (model.continuation_rate && f[Continuation] && prev >= 0 && d > 0 &&
+          !checked && !gives && !victim && !reduction && s <= alpha) {
+        auto &h = sequence[us][prev][m.to];
+        const int penalty = std::min(350, model.continuation_rate * d * d);
+        h -= penalty * (4000 + h) / 4000;
+      }
       alpha = std::max(alpha, best);
       if (alpha >= beta) {
         if (tuned && d > 0 && victim && f[CaptureHistory]) {
