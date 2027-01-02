@@ -83,14 +83,18 @@ struct Position {
   bool attacked(Side victim) const;
   // Check after a pseudo-legal move by turn, using the current in_check.
   bool attacked_after(Move m, Side victim) const;
+  // Overloads with an output vector replace its contents, retaining capacity.
   std::vector<Move> legal(Side mover) const;
+  void legal(Side mover, std::vector<Move> &moves) const;
   // In quiet positions the search needs captures plus a legal-move witness.
   std::vector<Move> tactical(bool &has_legal) const;
+  void tactical(bool &has_legal, std::vector<Move> &moves) const;
   // Mark our pieces that a cheaper opponent can legally capture.
   void mark_threats(const std::array<int, 128> &cost,
                     std::array<bool, 90> &targets) const;
   // In a quiet position, include quiet checks to probe immediate mates.
   std::vector<Move> captures_and_checks(bool &has_legal) const;
+  void captures_and_checks(bool &has_legal, std::vector<Move> &moves) const;
   bool has_legal() const;
   Position after(Move) const; // caller supplies a legal move
   std::bitset<91> chased(Side mover) const;

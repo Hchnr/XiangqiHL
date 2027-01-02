@@ -332,13 +332,21 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
                      estimate + 300 * d < alpha;
   const bool razor_probe = probe == RazorOnly || probe == WideOrRazor;
   const bool witness_only = reverse || (razor && !razor_probe);
-  std::vector<Move> moves;
-  if (stop_quiet || witness_only)
+  // Razor returns the same-ply re-search directly, so the caller never
+  // reads the overwritten list. Each child clears its PV on entry.
+  if (ply == int(scratch.size()))
+    scratch.emplace_back();
+  auto &[moves, child] = scratch[ply];
+  if (stop_quiet || witness_only) {
+    moves.clear();
     any = p.has_legal();
-  else if (quiet && !probe_stalemate)
-    moves = probe_leaf ? p.captures_and_checks(any) : p.tactical(any);
-  else {
-    moves = g.legal();
+  } else if (quiet && !probe_stalemate) {
+    if (probe_leaf)
+      p.captures_and_checks(any, moves);
+    else
+      p.tactical(any, moves);
+  } else {
+    p.legal(p.turn, moves);
     any = !moves.empty();
   }
   if (auto v = g.adjudicate(any)) {
@@ -404,7 +412,7 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     if (e.key == k) {
       // Count only verified hints, even if this node will soon return.
       if (witness_only)
-        moves = g.legal();
+        p.legal(p.turn, moves);
       if (std::find(moves.begin(), moves.end(), e.move) != moves.end()) {
         hint = e.move;
         ++stats.hints;
@@ -527,7 +535,6 @@ int Search::solve(Game &g, int d, int ply, int alpha, int beta,
     std::stable_sort(moves.begin(), moves.end(),
                      [&](Move a, Move b) { return merit(a) > merit(b); });
   }
-  std::vector<Move> child;
   int index = 0, captures_searched = 0, quiets_searched = 0;
   const int quiet_mode = model.selectivity[QuietCount];
   const bool count_quiets = quiet_mode == 1 && ply > 0 &&
