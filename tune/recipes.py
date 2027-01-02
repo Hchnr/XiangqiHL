@@ -41,7 +41,8 @@ CONTINUATION = range(269, 270)
 PROTECT = range(270, 271)
 ROOT_REDUCTION = range(271, 279)
 QFILTER = range(279, 287)
-S259_SLOTS = range(CAPTURES.start, QFILTER.stop)
+EXPOSURE = range(287, 295)
+S259_SLOTS = range(CAPTURES.start, EXPOSURE.stop)
 S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -846,3 +847,21 @@ def qfilter_variants():
         label = f"S259 qreject={reject} qsafety={safety} qfutility={futility} delta={delta}"
         trials.append((label, v))
     return base, dict(zip(QFILTER, trials, strict=True))
+
+
+def exposure_variants():
+    """S287–294 price undefended targets and geometric rook attacks."""
+    base = read("models/hl600/selected.txt", PARENT)
+    parent = primary(EXPOSURE.start, base)
+    trials = []
+    for penalty, attack in ((12, 0), (24, 0), (0, 8), (0, 16), (12, 8)):
+        groups = ("B", "BA", "BN", "BAN") if penalty and attack else ("B",)
+        for targets in groups:
+            v = parent.copy()
+            for piece in targets:
+                t = "RNCPABK".index(piece)
+                v[EXTRA + 553 + t] -= penalty
+                v[EXTRA + 448 + t] += attack
+            label = f"S259 targets={targets} undefended={-penalty} rook={attack}"
+            trials.append((label, v))
+    return base, dict(zip(EXPOSURE, trials, strict=True))

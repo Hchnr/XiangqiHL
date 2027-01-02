@@ -30,6 +30,8 @@ from tune.openings import (
     CONTEXT_SIZES,
     CONTINUATION_SHA,
     CONTINUATION_SIZES,
+    EXPOSURE_SHA,
+    EXPOSURE_SIZES,
     FOLLOWUP_SHA,
     FOLLOWUP_SIZES,
     FORCING_SHA,
@@ -81,6 +83,7 @@ from tune.recipes import (
     CONTEXT,
     CONTINUATION,
     FOLLOWUPS,
+    EXPOSURE,
     FORCING,
     FORKS,
     FRONTIER,
@@ -108,6 +111,7 @@ from tune.recipes import (
     combined_variants,
     context_variants,
     continuation_variants,
+    exposure_variants,
     followup_variants,
     forcing_variants,
     fork_variants,
@@ -174,6 +178,7 @@ SERIES = {
         ROOT_REDUCTION, ROOT_REDUCTION_SHA, ROOT_REDUCTION_SIZES, root_reduction_variants
     ),
     "qfilter": Series(QFILTER, QFILTER_SHA, QFILTER_SIZES, qfilter_variants),
+    "exposure": Series(EXPOSURE, EXPOSURE_SHA, EXPOSURE_SIZES, exposure_variants),
 }
 
 
