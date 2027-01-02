@@ -124,6 +124,19 @@ class PublishedResults(unittest.TestCase):
                 reports["target", "S225", opponent], dict(mean=mean, low=lo, high=hi)
             )
 
+        s244 = reports["target", "S244", "Pikafish300"]
+        self.assertEqual((s244["w"], s244["d"], s244["l"]), (336, 56, 120))
+        for opponent, mean, lo, hi in (
+            ("S225", -0.033203125, -0.0830078125, 0.0166015625),
+            ("S156", 0.0, -0.048828125, 0.048828125),
+            ("S70", 0.0458984375, -0.0068359375, 0.09765625),
+            ("S46", 0.1025390625, 0.0537109375, 0.1513671875),
+            ("R595", 0.1142578125, 0.060546875, 0.16796875),
+        ):
+            self.assertEqual(
+                reports["target", "S244", opponent], dict(mean=mean, low=lo, high=hi)
+            )
+
     def test_external_alignment_and_boundaries(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scores.csv"
