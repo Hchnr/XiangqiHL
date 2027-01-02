@@ -14,6 +14,7 @@ from tune.openings import (
     DIRECT225_SHA,
     DIRECT244_SHA,
     DIRECT259_SHA,
+    DIRECT266_SHA,
     FOLLOWUP_SHA,
     FOLLOWUP_SIZES,
     PROBE_SHA,
@@ -30,6 +31,8 @@ from tune.recipes import (
     S225,
     S244,
     S259,
+    S266,
+    capture_variants,
     followup_variants,
     probe_variants,
     qdepth_variants,
@@ -161,6 +164,9 @@ class Followups(unittest.TestCase):
 
     def test_qdepth_direct_comparison_uses_fresh_pool(self):
         self.check_direct(qdepth_variants, 259, 253, S259, S225, DIRECT259_SHA)
+
+    def test_captures_direct_comparison_uses_fresh_pool(self):
+        self.check_direct(capture_variants, 266, 268, S266, S259, DIRECT266_SHA)
 
     def check_direct(self, variants, slot, other, expected, parent, pool_id):
         base, candidates = variants()

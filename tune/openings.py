@@ -408,6 +408,9 @@ CAPTURES_EXCLUDED = {
     417534230,
 }
 
+# S266 vs R595 uses a separate pool after both capture retests.
+DIRECT266_SHA = "d0821a9d65f7f34a19aaa93d2bfbe6676beadb5651c4ed98ea81f5aea0b2ea54"
+
 POOLS = {
     "context": (CONTEXT_START, CONTEXT_SIZES, CONTEXT_EXCLUDED, CONTEXT_SHA),
     "refinements": (START, SIZES, EXCLUDED, SHA),
@@ -438,6 +441,7 @@ POOLS = {
     "direct225": (347532001, {"retest": 256}, {347532224, 347532278}, DIRECT225_SHA),
     "direct244": (387532001, {"retest": 256}, {387532161}, DIRECT244_SHA),
     "direct259": (407532001, {"retest": 256}, {407532330}, DIRECT259_SHA),
+    "direct266": (427532001, {"retest": 256}, set(), DIRECT266_SHA),
 }
 
 

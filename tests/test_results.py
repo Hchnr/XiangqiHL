@@ -213,7 +213,15 @@ class PublishedResults(unittest.TestCase):
                 ("R595", 0.25),
             ):
                 self.assertEqual(reports["target", "S259", opponent]["mean"], mean)
+            h = [f"target,S266,Pikafish300,{i},P,0.5,1\n" for i in range(256)]
+            path.write_text(header + "".join(h + a + b + c + d + e + f + g))
+            reports = results(path)
+            self.assertEqual(reports["target", "S266", "S259"]["mean"], 0.25)
+            self.assertEqual(reports["target", "S266", "S225"]["mean"], 0)
             for rows, error in (
+                (a + b + c + d + e + f + h, "unpaired"),
+                (a + b + c + d + e + f + g + h[::-1], "unpaired"),
+                (a + b + c + d + e + f + g + h[:-1], "incomplete"),
                 (a + b + c + d + e + g, "unpaired"),
                 (a + b + c + d + e + f + g[::-1], "unpaired"),
                 (a + b + c + d + e + f + g[:-1], "incomplete"),

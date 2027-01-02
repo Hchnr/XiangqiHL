@@ -18,6 +18,7 @@ from tests.pikafish import HASHES
 from tools.confirm600 import BUILD_SHA, CLOCK, NODES, paired_diff, pieces_of, write_once
 from tune.challenge import VERSIONS
 from tune.openings import (
+    CAPTURES_SHA,
     PROBE_SHA,
     QDEPTH_SHA,
     RELABEL_SHA,
@@ -26,7 +27,7 @@ from tune.openings import (
     TEMPO_SHA,
     WINDOW_SHA,
 )
-from tune.recipes import PARENT, S46, S70, S156, S225, S244, S259, V15, read
+from tune.recipes import PARENT, S46, S70, S156, S225, S244, S259, S266, V15, read
 from tune.timed import NAMES, ROLES, verify, work
 
 BUDGET = "300"
@@ -35,6 +36,7 @@ WINDOW = ["S156", "S70"]
 RELABEL = ["S225", "S156"]
 TEMPO = ["S244", "S225"]
 QDEPTH = ["S259", "S225"]
+CAPTURES = ["S266", "S259"]
 WINDOW_SIZE = SIZE + 8 + 588 + 225 + 1
 ENGINE_NAMES = {
     **NAMES,
@@ -43,6 +45,7 @@ ENGINE_NAMES = {
     "S225": VERSIONS[WINDOW_SIZE],
     "S244": VERSIONS[V15 + 1],
     "S259": VERSIONS[V15 + 1],
+    "S266": VERSIONS[V15 + 1],
 }
 
 
@@ -266,15 +269,19 @@ def relabel_inputs(root, prior, window, relabel, binary):
     return [binary, *paths], [build, *frozen], *history
 
 
-def _v16_inputs(root, prior, window, relabel, tempo, binary, *, qdepth=None):
-    """S244 and S259 both played S225. Replay earlier calibrations in order."""
-    stages = [(tempo, TEMPO, S244, TEMPO_SHA)]
-    if qdepth is not None:
-        stages.append((qdepth, QDEPTH, S259, QDEPTH_SHA))
+def _v16_inputs(root, prior, window, relabel, binary, directories):
+    """Replay calibrations in order. Timed opponents need not be consecutive."""
+    stages = (
+        (TEMPO, S244, S225, TEMPO_SHA),
+        (QDEPTH, S259, S225, QDEPTH_SHA),
+        (CAPTURES, S266, S259, CAPTURES_SHA),
+    )
     paths, frozen, build, *history = relabel_reference(root, prior, window, relabel)
     seen = {(d / "calibration").resolve() for d in (root, prior, window, relabel)}
     source, previous = relabel, RELABEL
-    for current, roles, model, pool_sha in stages:
+    for current, (roles, model, parent, pool_sha) in zip(
+        directories, stages[: len(directories)], strict=True
+    ):
         dest = (current / "calibration").resolve()
         if dest in seen:
             raise ValueError(f"{roles[0]} requires separate calibration directories")
@@ -296,7 +303,7 @@ def _v16_inputs(root, prior, window, relabel, tempo, binary, *, qdepth=None):
             [*paths, config, report, pool],
             roles,
             model,
-            S225,
+            parent,
             pool_sha,
             size=V15 + 1,
         )
@@ -307,11 +314,15 @@ def _v16_inputs(root, prior, window, relabel, tempo, binary, *, qdepth=None):
 
 
 def tempo_inputs(root, prior, window, relabel, tempo, binary):
-    return _v16_inputs(root, prior, window, relabel, tempo, binary)
+    return _v16_inputs(root, prior, window, relabel, binary, [tempo])
 
 
 def qdepth_inputs(root, prior, window, relabel, tempo, qdepth, binary):
-    return _v16_inputs(root, prior, window, relabel, tempo, binary, qdepth=qdepth)
+    return _v16_inputs(root, prior, window, relabel, binary, [tempo, qdepth])
+
+
+def captures_inputs(root, prior, window, relabel, tempo, qdepth, captures, binary):
+    return _v16_inputs(root, prior, window, relabel, binary, [tempo, qdepth, captures])
 
 
 def run(
@@ -325,11 +336,10 @@ def run(
     relabel=None,
     tempo=None,
     qdepth=None,
+    captures=None,
 ):
-    if (
-        sum(mode is not None for mode in (challenge, window, relabel, tempo, qdepth))
-        > 1
-    ):
+    choices = (challenge, window, relabel, tempo, qdepth, captures)
+    if sum(mode is not None for mode in choices) > 1:
         raise ValueError("choose only one calibration mode")
     if (
         not cpus
@@ -352,12 +362,13 @@ def run(
         (relabel, relabel_inputs, RELABEL),
         (tempo, tempo_inputs, TEMPO),
         (qdepth, qdepth_inputs, QDEPTH),
+        (captures, captures_inputs, CAPTURES),
     )
     selected = next((spec for spec in modes if spec[0] is not None), None)
     if selected is not None:
         chain, inputs, roles = selected
         paths, frozen, *history = inputs(root, *chain, trial)
-        previous_roles = (ROLES, CHALLENGE, WINDOW, RELABEL, TEMPO)[: len(chain)]
+        previous_roles = (ROLES, CHALLENGE, WINDOW, RELABEL, TEMPO, QDEPTH)[: len(chain)]
         reports = list(zip(previous_roles, history, strict=True))
         for source, (players, data) in zip((root, *chain[:-1]), reports, strict=True):
             # Later reports repeat the control statistics. The game files
@@ -493,6 +504,15 @@ if __name__ == "__main__":
         metavar=("S70_ROOT", "S156_ROOT", "S225_ROOT", "S244_ROOT", "S259_ROOT"),
         help="play only S259 against Pikafish after replaying R595 through S244",
     )
+    mode.add_argument(
+        "--captures",
+        type=Path,
+        nargs=6,
+        metavar=(
+            "S70_ROOT", "S156_ROOT", "S225_ROOT", "S244_ROOT", "S259_ROOT", "S266_ROOT"
+        ),
+        help="play only S266 against Pikafish after replaying R595 through S259",
+    )
     parser.add_argument("--cpu", type=int, required=True, nargs="+")
     args = parser.parse_args()
     run(
@@ -505,4 +525,5 @@ if __name__ == "__main__":
         relabel=tuple(p.resolve() for p in args.relabel) if args.relabel else None,
         tempo=tuple(p.resolve() for p in args.tempo) if args.tempo else None,
         qdepth=tuple(p.resolve() for p in args.qdepth) if args.qdepth else None,
+        captures=tuple(p.resolve() for p in args.captures) if args.captures else None,
     )
