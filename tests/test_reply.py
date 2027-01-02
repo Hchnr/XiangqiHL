@@ -124,6 +124,51 @@ class FastReply(unittest.TestCase):
                     reply.run(root, binary, 1, "smoke", adaptive=True)
                 play.assert_called_once()
 
+    def test_s259_builds_bind_both_binaries_to_one_model(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            pool = root / "pools.json"
+            pool.write_bytes(encoded({}))
+            new, old = root / "candidate", root / "baseline"
+            new.write_bytes(b"new")
+            old.write_bytes(b"original")
+            with self.assertRaisesRegex(ValueError, "unexpected opening pool"):
+                reply.run(root, new, 1, "smoke", s259_baseline=old)
+            with self.assertRaisesRegex(ValueError, "one build comparison"):
+                reply.run(root, new, 1, "smoke", baseline=old, s259_baseline=old)
+            with self.assertRaisesRegex(ValueError, "one shared binary"):
+                reply.run(root, new, 1, "smoke", adaptive=True, s259_baseline=old)
+            with patch.object(reply, "BUILD259_SHA", digest(pool)):
+                with self.assertRaisesRegex(ValueError, "different binaries"):
+                    reply.run(root, new, 1, "smoke", s259_baseline=new)
+                dest = root / "build259"
+                model = Path("models/dev595/s259.txt").resolve()
+                roles = ["BuildS259", "S259"]
+
+                def play(pools, path, commands, paths, hashes, n, stages, **kw):
+                    self.assertEqual(path, dest)
+                    self.assertEqual(paths, [new, old, model, pool, Path(reply.xq.__file__)])
+                    self.assertEqual(hashes, [digest(p) for p in paths])
+                    self.assertEqual(kw["roles"], roles)
+                    self.assertEqual(kw["names"], dict.fromkeys(roles, "XiangqiHL HL v0.0.16"))
+                    self.assertEqual(kw["sizes"], openings.BUILD259_SIZES)
+                    self.assertIsNone(kw["options"])
+                    for role, binary in zip(roles, (new, old)):
+                        self.assertEqual(commands[role], [str(binary), "--model", str(model)])
+                    self.assertEqual(stages, ["smoke"])
+                    (path / "smoke.json").write_bytes(encoded(dict(score=0.5)))
+
+                with patch.object(timed, "run_stages", side_effect=play) as stages:
+                    reply.run(root, new, 1, "confirm", s259_baseline=old)
+                    manifest = json.loads((dest / "manifest.json").read_bytes())
+                    self.assertEqual(manifest["model"], reply.S259)
+                    self.assertEqual(manifest["pools"], digest(pool))
+                    (dest / "smoke.json").unlink()  # Resume from the manifest alone.
+                    old.write_bytes(b"other baseline")
+                    with self.assertRaisesRegex(ValueError, "conflicting archive"):
+                        reply.run(root, new, 1, "smoke", s259_baseline=old)
+                    stages.assert_called_once()
+
     def test_builds_require_distinct_binaries_and_their_own_pool(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

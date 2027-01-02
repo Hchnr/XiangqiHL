@@ -17,10 +17,12 @@ from tune.openings import (
     ADAPTIVE_SIZES,
     BUILD_SHA,
     BUILD_SIZES,
+    BUILD259_SHA,
+    BUILD259_SIZES,
     REPLY_SHA,
     REPLY_SIZES,
 )
-from tune.recipes import S70, S156, read
+from tune.recipes import S70, S156, S259, read
 
 
 def policy(option, parent):
@@ -35,13 +37,24 @@ ADAPTIVE_ROLES, ADAPTIVE_NAMES, ADAPTIVE_OPTIONS = policy("AdaptiveTime", S156)
 STAGES = tuple(REPLY_SIZES)
 
 
-def run(root, binary, workers, through, *, baseline=None, adaptive=False):
-    if adaptive and baseline is not None:
+def run(
+    root, binary, workers, through, *, baseline=None, adaptive=False, s259_baseline=None
+):
+    if baseline is not None and s259_baseline is not None:
+        raise ValueError("choose one build comparison")
+    if adaptive and (baseline is not None or s259_baseline is not None):
         raise ValueError("AdaptiveTime requires one shared binary")
     if adaptive:
         expected, sizes, parent = ADAPTIVE_SHA, ADAPTIVE_SIZES, S156
         roles, names, options = ADAPTIVE_ROLES, ADAPTIVE_NAMES, ADAPTIVE_OPTIONS
         dest = root / "adaptive"
+    elif s259_baseline is not None:
+        baseline = s259_baseline
+        expected, sizes, parent = BUILD259_SHA, BUILD259_SIZES, S259
+        roles = ["BuildS259", "S259"]
+        names = dict.fromkeys(roles, VERSIONS[PARENTS[parent][1]])
+        options = None
+        dest = root / "build259"
     elif baseline is None:
         expected, sizes, parent = REPLY_SHA, REPLY_SIZES, S70
         roles, names, options = ROLES, NAMES, OPTIONS
@@ -120,6 +133,11 @@ if __name__ == "__main__":
         help="compare the native binary with this baseline on the builds pool",
     )
     modes.add_argument(
+        "--s259-baseline",
+        type=Path,
+        help="compare two builds loading S259 on the build259 pool",
+    )
+    modes.add_argument(
         "--adaptive",
         action="store_true",
         help="compare AdaptiveTime on and off using S156 and the adaptive pool",
@@ -134,4 +152,5 @@ if __name__ == "__main__":
         args.through,
         baseline=args.baseline.resolve() if args.baseline else None,
         adaptive=args.adaptive,
+        s259_baseline=args.s259_baseline.resolve() if args.s259_baseline else None,
     )
