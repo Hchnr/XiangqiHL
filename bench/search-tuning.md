@@ -1781,6 +1781,17 @@ python3 -m tune.retest "$run_tempo" baseline244 --workers 8
 python3 -m tune.results
 ```
 
+### S244 的外部校准方法
+
+固定本引擎每着 32,000 节点，皮卡鱼每着指定 300 节点，使用与 R595 至 S225 相同的 256 个校准开局换色。先复核五个历史选手的 2,560 局原始对局与四份报告，再为 S244 单独运行 512 局。每个开局的换色均分用于计算同开局得分差。校准不参与内部模型选择。
+
+复跑需要历史校准目录、S244 等时赛目录 `$run_tempo` 和当时绑定的程序，以及与历史归档摘要相同的皮卡鱼文件。`$cpu` 是可用的 CPU 编号，多个不同编号可以并行运行。结果保存在 `$run_tempo/calibration`。
+
+```bash
+python3 -m tune.calibrate "$run" "$PWD/build/dev/b0" --tempo "$next_run" "$window" "$run_relabel" "$run_tempo" --cpu "$cpu"
+python3 -m tune.results
+```
+
 ## S245–252 更高的先手分
 
 前一组中，取值最高的 [S244](../models/dev595/s244.txt) 在定节点复测中得分最高。本组固定它为新的开发对手，单独比较 +18 至 +48，其他参数都与 S244 相同。这个选择只依据定节点结果，独立于 S244 的等时赛。

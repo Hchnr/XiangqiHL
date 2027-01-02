@@ -17,20 +17,22 @@ from learn.duel import aggregate, score
 from tests.pikafish import HASHES
 from tools.confirm600 import BUILD_SHA, CLOCK, NODES, paired_diff, pieces_of, write_once
 from tune.challenge import VERSIONS
-from tune.openings import PROBE_SHA, RELABEL_SHA, SHA, SIZES, WINDOW_SHA
-from tune.recipes import PARENT, S46, S70, S156, S225, read
+from tune.openings import PROBE_SHA, RELABEL_SHA, SHA, SIZES, TEMPO_SHA, WINDOW_SHA
+from tune.recipes import PARENT, S46, S70, S156, S225, S244, V15, read
 from tune.timed import NAMES, ROLES, verify, work
 
 BUDGET = "300"
 CHALLENGE = ["S70", "Trial"]
 WINDOW = ["S156", "S70"]
 RELABEL = ["S225", "S156"]
+TEMPO = ["S244", "S225"]
 WINDOW_SIZE = SIZE + 8 + 588 + 225 + 1
 ENGINE_NAMES = {
     **NAMES,
     "S70": VERSIONS[SIZE + 6],
     "S156": VERSIONS[WINDOW_SIZE],
     "S225": VERSIONS[WINDOW_SIZE],
+    "S244": VERSIONS[V15 + 1],
 }
 
 
@@ -161,11 +163,11 @@ def calibration_manifest(files, roles):
     )
 
 
-def timed_inputs(current, previous, roles, identity, parent, pools):
+def timed_inputs(current, previous, roles, identity, parent, pools, *, size=WINDOW_SIZE):
     """The first previous file is the parent model. Preserve legacy file order."""
     role = roles[0]
     model = Path(f"models/dev595/{role.lower()}.txt").resolve()
-    read(model, identity, WINDOW_SIZE)
+    read(model, identity, size)
     clock = current / "challenge/manifest.json"
     paths = [model, *previous, clock, current / "challenge/trial.txt"]
     frozen = [digest(p) for p in paths]
@@ -224,8 +226,8 @@ def window_inputs(root, prior, window, binary):
     return [binary, *paths], [build, *frozen], first, second
 
 
-def relabel_inputs(root, prior, window, relabel, binary):
-    """Bind the S225 timed build to S156's complete archived calibration."""
+def relabel_reference(root, prior, window, relabel):
+    """Validate the S225 chain without requiring the old executables."""
     if len({(d / "calibration").resolve() for d in (root, prior, window, relabel)}) != 4:
         raise ValueError("S225 requires separate calibration directories")
     old, hashes, build, first, second = window_reference(root, prior, window)
@@ -240,13 +242,44 @@ def relabel_inputs(root, prior, window, relabel, binary):
     paths, frozen, build = timed_inputs(
         relabel, previous, RELABEL, S225, S156, RELABEL_SHA
     )
+    return paths, frozen, build, first, second, third
+
+
+def relabel_inputs(root, prior, window, relabel, binary):
+    paths, frozen, build, *history = relabel_reference(root, prior, window, relabel)
     if digest(binary) != build:
         raise ValueError("wrong S225 challenge binding")
-    return [binary, *paths], [build, *frozen], first, second, third
+    return [binary, *paths], [build, *frozen], *history
 
 
-def run(root, trial, parent, cpus, *, challenge=None, window=None, relabel=None):
-    if sum(mode is not None for mode in (challenge, window, relabel)) > 1:
+def tempo_inputs(root, prior, window, relabel, tempo, binary):
+    """Bind the S244 timed build to S225's complete archived calibration."""
+    chain = (root, prior, window, relabel, tempo)
+    if len({(d / "calibration").resolve() for d in chain}) != len(chain):
+        raise ValueError("S244 requires separate calibration directories")
+    old, hashes, build, *history = relabel_reference(root, prior, window, relabel)
+    config, report = prior_calibration(relabel, [build, *hashes], RELABEL)
+    fourth = json.loads(report.read_bytes())
+    if (
+        fourth["S156"] != history[-1]["S156"]
+        or len(fourth["S225"]["files"]) != SIZES["target"]
+    ):
+        raise ValueError("unpaired S225 calibration")
+    pool = tempo / "pools.json"
+    if digest(pool) != TEMPO_SHA:
+        raise ValueError("wrong S244 opening pool")
+    paths, frozen, build = timed_inputs(
+        tempo, [*old, config, report, pool], TEMPO, S244, S225, TEMPO_SHA, size=V15 + 1
+    )
+    if digest(binary) != build:
+        raise ValueError("wrong S244 challenge binding")
+    return [binary, *paths], [build, *frozen], *history, fourth
+
+
+def run(
+    root, trial, parent, cpus, *, challenge=None, window=None, relabel=None, tempo=None
+):
+    if sum(mode is not None for mode in (challenge, window, relabel, tempo)) > 1:
         raise ValueError("choose only one calibration mode")
     if (
         not cpus
@@ -264,13 +297,15 @@ def run(root, trial, parent, cpus, *, challenge=None, window=None, relabel=None)
     if len(ops) != SIZES["target"]:
         raise ValueError("incomplete target pool")
     references, reports = {}, []
-    if relabel is not None or window is not None:
-        if relabel is not None:
+    if tempo is not None or relabel is not None or window is not None:
+        if tempo is not None:
+            chain, inputs, roles = tempo, tempo_inputs, TEMPO
+        elif relabel is not None:
             chain, inputs, roles = relabel, relabel_inputs, RELABEL
         else:
             chain, inputs, roles = window, window_inputs, WINDOW
         paths, frozen, *history = inputs(root, *chain, trial)
-        previous_roles = (ROLES, CHALLENGE, WINDOW)[: len(chain)]
+        previous_roles = (ROLES, CHALLENGE, WINDOW, RELABEL)[: len(chain)]
         reports = list(zip(previous_roles, history, strict=True))
         for source, (players, data) in zip((root, *chain[:-1]), reports, strict=True):
             # Later reports repeat the control statistics. The game files
@@ -392,6 +427,13 @@ if __name__ == "__main__":
         metavar=("S70_ROOT", "S156_ROOT", "S225_ROOT"),
         help="play only S225 after replaying archived S46, R595, S70 and S156",
     )
+    mode.add_argument(
+        "--tempo",
+        type=Path,
+        nargs=4,
+        metavar=("S70_ROOT", "S156_ROOT", "S225_ROOT", "S244_ROOT"),
+        help="play only S244 after replaying archived R595 through S225",
+    )
     parser.add_argument("--cpu", type=int, required=True, nargs="+")
     args = parser.parse_args()
     run(
@@ -402,4 +444,5 @@ if __name__ == "__main__":
         challenge=args.challenge.resolve() if args.challenge else None,
         window=tuple(p.resolve() for p in args.window) if args.window else None,
         relabel=tuple(p.resolve() for p in args.relabel) if args.relabel else None,
+        tempo=tuple(p.resolve() for p in args.tempo) if args.tempo else None,
     )

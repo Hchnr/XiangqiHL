@@ -4,6 +4,7 @@ import gzip
 import os
 import tempfile
 import unittest
+from hashlib import sha256
 from importlib.util import find_spec
 from pathlib import Path
 from unittest.mock import patch
@@ -141,60 +142,78 @@ class Calibration(unittest.TestCase):
                 calibrate.window_inputs(root, new, window, binary)
 
     def check_relabel_bindings(self, root, prior, window, binary, bound, trial):
-        relabel = root / "relabel"
-        clock = relabel / "challenge"
-        clock.mkdir(parents=True)
-        pool = relabel / "pools.json"
-        pool.write_bytes(b"relabel openings")
-        old = window / "calibration"
-        old.mkdir()
-        config = calibrate.calibration_manifest(bound, calibrate.WINDOW)
-        (old / "manifest.json").write_bytes(encoded(config))
-        report = dict(S156=trial, S70=trial)
-        (old / "report.json").write_bytes(encoded(report))
-        model = Path("models/dev595/s225.txt")
-        candidate = clock / "trial.txt"
-        candidate.write_bytes(model.read_bytes())
-        # The S156 executable has already been replaced. Only S225 needs
-        # its original timed executable for the new fixed-node games.
-        binary.write_bytes(b"relabel build")
-        binding = dict(
-            slot=225,
-            model=calibrate.S225,
-            parent=calibrate.S156,
-            roles=["S225", "S156"],
-            names={"S225": "XiangqiHL HL v0.0.11", "S156": "XiangqiHL HL v0.0.11"},
-            files=[digest(binary), digest(model), bound[1]],
-            clock=[10000, 100],
-            pools=digest(pool),
+        # Each new calibration can replace the executable from the last run.
+        # The old model, manifests, reports and challenge binding stay frozen.
+        chain = [root, prior, window]
+        cases = (
+            ("relabel", 225, 11, calibrate.S225, calibrate.S156, ["S156", "S70"]),
+            ("tempo", 244, 16, calibrate.S244, calibrate.S225, ["S225", "S156"]),
         )
-        manifest = clock / "manifest.json"
-        manifest.write_bytes(encoded(binding))
-
-        def check():
-            return calibrate.relabel_inputs(root, prior, window, relabel, binary)
-
-        with patch.object(calibrate, "RELABEL_SHA", digest(pool)):
-            with self.assertRaisesRegex(ValueError, "separate"):
-                calibrate.relabel_inputs(root, prior, window, window, binary)
-            paths, frozen, _, _, saved = check()
-            self.assertEqual(saved, report)
-            self.assertEqual(paths[:2], [binary, model.resolve()])
-            self.assertEqual(frozen, [digest(p) for p in paths])
-            for path, value, error in (
-                (pool, b"other", "S225 opening pool"),
-                (binary, b"other", "S225 challenge"),
-                (candidate, b"other", "S225 challenge"),
-                (manifest, encoded(dict(binding, names={})), "S225 challenge"),
-                (manifest, encoded(dict(binding, pools="other")), "S225 challenge"),
-                (old / "manifest.json", b"{}", "changed S156"),
-                (old / "report.json", encoded(dict(report, S70={})), "unpaired S156"),
-            ):
-                original = path.read_bytes()
-                path.write_bytes(value)
-                with self.subTest(path=path), self.assertRaisesRegex(ValueError, error):
-                    check()
-                path.write_bytes(original)
+        with (
+            patch.object(calibrate, "RELABEL_SHA", sha256(b"relabel openings").hexdigest()),
+            patch.object(calibrate, "TEMPO_SHA", sha256(b"tempo openings").hexdigest()),
+        ):
+            for name, slot, version, sha, parent_sha, previous_roles in cases:
+                folder = root / name
+                inputs = getattr(calibrate, f"{name}_inputs")
+                role = f"S{slot}"
+                parent, previous = previous_roles
+                clock = folder / "challenge"
+                clock.mkdir(parents=True)
+                pool = folder / "pools.json"
+                pool.write_bytes(f"{folder.name} openings".encode())
+                old = chain[-1] / "calibration"
+                old.mkdir()
+                config = calibrate.calibration_manifest(bound, previous_roles)
+                (old / "manifest.json").write_bytes(encoded(config))
+                report = {parent: trial, previous: trial}
+                (old / "report.json").write_bytes(encoded(report))
+                model = Path(f"models/dev595/s{slot}.txt")
+                candidate = clock / "trial.txt"
+                candidate.write_bytes(model.read_bytes())
+                binary.write_bytes(f"{folder.name} build".encode())
+                binding = dict(
+                    slot=slot,
+                    model=sha,
+                    parent=parent_sha,
+                    roles=[role, parent],
+                    names={
+                        role: f"XiangqiHL HL v0.0.{version}",
+                        parent: "XiangqiHL HL v0.0.11",
+                    },
+                    files=[digest(binary), digest(model), bound[1]],
+                    clock=[10000, 100],
+                    pools=digest(pool),
+                )
+                manifest = clock / "manifest.json"
+                manifest.write_bytes(encoded(binding))
+                with self.assertRaisesRegex(ValueError, "separate"):
+                    inputs(*chain, chain[-1], binary)
+                paths, frozen, *history = inputs(*chain, folder, binary)
+                self.assertEqual(len(history), len(chain))
+                self.assertEqual(history[-1], report)
+                self.assertEqual(paths[:2], [binary, model.resolve()])
+                self.assertEqual(frozen, [digest(p) for p in paths])
+                bad_binding = f"{role} challenge"
+                bad_pair = f"unpaired {parent}"
+                for path, value, error in (
+                    (pool, b"other", f"{role} opening pool"),
+                    (binary, b"other", bad_binding),
+                    (candidate, b"other", bad_binding),
+                    (manifest, encoded(dict(binding, parent=sha)), bad_binding),
+                    (manifest, encoded(dict(binding, names={})), bad_binding),
+                    (manifest, encoded(dict(binding, pools="other")), bad_binding),
+                    (old / "manifest.json", b"{}", f"changed {parent}"),
+                    (old / "report.json", encoded(report | {previous: {}}), bad_pair),
+                    (old / "report.json", encoded(report | {parent: dict(files=[])}), bad_pair),
+                ):
+                    original = path.read_bytes()
+                    path.write_bytes(value)
+                    with self.assertRaisesRegex(ValueError, error):
+                        inputs(*chain, folder, binary)
+                    path.write_bytes(original)
+                chain.append(folder)
+                bound = frozen
 
     def fixture(self, role):
         moves = ["b0c2", "b9c7", "c2b0", "c7b9"] * 2
@@ -278,6 +297,10 @@ class Calibration(unittest.TestCase):
     def test_relabel_only_schedules_s225(self):
         self.check_schedule("relabel", "S225")
 
+    @unittest.skipUnless(find_spec("numpy"), "bootstrap requires NumPy")
+    def test_tempo_only_schedules_s244(self):
+        self.check_schedule("tempo", "S244")
+
     def check_schedule(self, mode, active):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -287,10 +310,14 @@ class Calibration(unittest.TestCase):
             sources = {"Trial": root, "R595": root, "S70": prior}
             comparisons = [timed.ROLES, calibrate.CHALLENGE]
             chain = [prior, current]
-            if mode == "relabel":
+            if mode in ("relabel", "tempo"):
                 sources["S156"] = root / "window"
                 comparisons.append(calibrate.WINDOW)
                 chain.insert(1, sources["S156"])
+            if mode == "tempo":
+                sources["S225"] = root / "relabel"
+                comparisons.append(calibrate.RELABEL)
+                chain.insert(2, sources["S225"])
             for role, directory in sources.items():
                 op, _, games = self.fixture(role)
                 file = directory / "calibration" / f"{role}-000.gz"
