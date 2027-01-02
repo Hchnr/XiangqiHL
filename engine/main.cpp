@@ -1,4 +1,5 @@
 #include "search.hpp"
+#include "time_control.hpp"
 #include <algorithm>
 #include <iostream>
 #include <sstream>
@@ -14,6 +15,7 @@ int main(int argc, char **argv) {
   } else if (argc != 1)
     return 2;
   Limits defaults;
+  bool adaptive_time = false;
   std::string cmd;
   while (std::getline(std::cin, cmd)) {
     std::istringstream in(cmd);
@@ -43,6 +45,7 @@ int main(int argc, char **argv) {
                      "option name Ordering type check default true\n"
                      "option name Table type check default true\n"
                      "option name FastReply type check default false\n"
+                     "option name AdaptiveTime type check default false\n"
                      "option name QSearch type check default true\nuciok\n";
       } else if (op == "isready")
         std::cout << "readyok\n";
@@ -65,6 +68,8 @@ int main(int argc, char **argv) {
           defaults.table = val == "true";
         else if (key == "FastReply")
           defaults.fast_reply = val == "true";
+        else if (key == "AdaptiveTime")
+          adaptive_time = val == "true";
         else if (key == "QSearch")
           defaults.qsearch = val == "true";
         else
@@ -92,26 +97,28 @@ int main(int argc, char **argv) {
       } else if (op == "go") {
         auto l = defaults;
         int left = -1, inc = 0;
-        bool bounded = false;
+        bool fixed_depth = false;
         const bool red = g.position().turn == Red;
         while (in >> key >> val) {
           if (key == "nodes") {
             l.nodes = std::stoull(val);
-            bounded = l.nodes > 0;
           } else if (key == "movetime") {
             l.millis = std::max(1, std::stoi(val));
-            bounded = true;
           } else if (key == "depth") {
             l.depth = std::stoi(val);
-            bounded = true;
+            fixed_depth = true;
           } else if (key == (red ? "wtime" : "btime"))
             left = std::stoi(val);
           else if (key == (red ? "winc" : "binc"))
             inc = std::stoi(val);
         }
-        l.fast_reply = defaults.fast_reply && !bounded && left >= 0 && l.multi == 1;
+        const bool bounded = l.nodes || l.millis || fixed_depth;
+        const bool automatic = !bounded && left >= 0 && l.multi == 1;
+        l.fast_reply = defaults.fast_reply && automatic;
         if (left >= 0)
-          l.millis = std::max(1, std::min(left - 50, left / 28 + 3 * inc / 4));
+          l.millis = game_budget(left, inc, l.millis);
+        if (adaptive_time && automatic && left >= 1400 && left <= 5000)
+          l.adaptive_cap = left - clock_reserve;
         if (!bounded && !l.millis)
           throw std::invalid_argument("bounded go required");
         auto r = search.run(g, l);
@@ -130,6 +137,8 @@ int main(int argc, char **argv) {
             std::cout << " " << m.uci();
           std::cout << "\n";
         }
+        if (r.adaptive_ms)
+          std::cout << "info string adaptive_ms " << r.adaptive_ms << "\n";
         auto &pv = r.lines.front().pv;
         std::cout << "info string qnodes " << r.qnodes << " hints " << r.hints
                   << "\nbestmove " << (pv.empty() ? "0000" : pv.front().uci())

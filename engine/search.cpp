@@ -1,4 +1,5 @@
 #include "search.hpp"
+#include "time_control.hpp"
 #ifdef XQ_TARGETED_EXCHANGE
 #include "target.hpp"
 #endif
@@ -694,7 +695,14 @@ Report Search::run(Game g, Limits l) {
   if (l.fast_reply && roots.size() == 1 && l.only.from < 0)
     l.depth = 1;
   working.reserve(roots.size());
-  stop = Clock::now() + std::chrono::milliseconds(l.millis);
+  const bool adapt = l.adaptive_cap && l.millis && !l.nodes && l.iterative &&
+                     l.multi == 1 && l.only.from < 0 && roots.size() > 1 &&
+                     !g.position().in_check;
+  AdaptiveBudget budget{l.millis, l.adaptive_cap, int(roots.size())};
+  if (adapt)
+    stats.adaptive_ms = l.millis;
+  const auto started = Clock::now();
+  stop = started + std::chrono::milliseconds(l.millis);
   std::vector<Move> pv;
   for (int d = opt.iterative ? 1 : l.depth; d <= l.depth; ++d) {
     working.clear();
@@ -702,11 +710,26 @@ Report Search::run(Game g, Limits l) {
       int s = solve(g, d, 0, -infinity, infinity, pv, true);
       if (working.empty())
         working.push_back({s, {}});
+      // Compare only completed iterations. A partial root ranking can still
+      // supply the final move in the timeout handler below.
+      int target = l.millis;
+      if (adapt && !previous.empty() && !pv.empty())
+        target = budget.after_depth(
+            d, previous.front() != pv.front(), stats.lines.front().score - s);
       stats.lines = working;
       stats.depth = d;
       previous = pv;
       if (pv.empty() || (!opt.nodes && opt.millis && std::abs(s) > win - 1000))
         break;
+      if (adapt && d >= 5) {
+        const auto now = Clock::now();
+        if (now >= stop)
+          break;
+        stats.adaptive_ms = target;
+        stop = started + std::chrono::milliseconds(target);
+        if (now >= stop)
+          break;
+      }
     } catch (const Finished &) {
       // A partial iteration can suggest a better root move, but it cannot
       // certify a complete ranking. Expose the unfinished bound to clients.

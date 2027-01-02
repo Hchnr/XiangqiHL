@@ -11,6 +11,7 @@ struct Limits {
        qsearch = true;
   Move only{-1, -1};
   bool fast_reply = false; // automatic game clock only
+  int adaptive_cap = 0; // milliseconds after reserving clock overhead, 0 disables
 };
 struct Line {
   int score = 0;
@@ -21,6 +22,7 @@ struct Report {
   uint64_t nodes = 0, qnodes = 0, hints = 0;
   int depth = 0;
   std::vector<Line> lines;
+  int adaptive_ms = 0;
 };
 int evaluate(const Position &);
 int exchange(const Position &, Move);
