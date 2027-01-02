@@ -13,6 +13,7 @@ from tune import challenge, retest, screen
 from tune.openings import (
     DIRECT225_SHA,
     DIRECT244_SHA,
+    DIRECT259_SHA,
     FOLLOWUP_SHA,
     FOLLOWUP_SIZES,
     PROBE_SHA,
@@ -28,8 +29,10 @@ from tune.recipes import (
     S156,
     S225,
     S244,
+    S259,
     followup_variants,
     probe_variants,
+    qdepth_variants,
     read,
     relabel_variants,
     tempo_variants,
@@ -155,6 +158,9 @@ class Followups(unittest.TestCase):
 
     def test_tempo_direct_comparison_uses_fresh_pool(self):
         self.check_direct(tempo_variants, 244, 243, S244, S225, DIRECT244_SHA)
+
+    def test_qdepth_direct_comparison_uses_fresh_pool(self):
+        self.check_direct(qdepth_variants, 259, 253, S259, S225, DIRECT259_SHA)
 
     def check_direct(self, variants, slot, other, expected, parent, pool_id):
         base, candidates = variants()

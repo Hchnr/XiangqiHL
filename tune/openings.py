@@ -388,6 +388,9 @@ QDEPTH_EXCLUDED = {
     397534100,
 }
 
+# Both qdepth retest blocks went to candidates. Keep the R595 check separate.
+DIRECT259_SHA = "aa969d79dd8648549ae9ca89cedc7b38405d143b669b2e71dbf9a8e14969f9d2"
+
 POOLS = {
     "context": (CONTEXT_START, CONTEXT_SIZES, CONTEXT_EXCLUDED, CONTEXT_SHA),
     "refinements": (START, SIZES, EXCLUDED, SHA),
@@ -416,6 +419,7 @@ POOLS = {
     "qdepth": (QDEPTH_START, QDEPTH_SIZES, QDEPTH_EXCLUDED, QDEPTH_SHA),
     "direct225": (347532001, {"retest": 256}, {347532224, 347532278}, DIRECT225_SHA),
     "direct244": (387532001, {"retest": 256}, {387532161}, DIRECT244_SHA),
+    "direct259": (407532001, {"retest": 256}, {407532330}, DIRECT259_SHA),
 }
 
 
