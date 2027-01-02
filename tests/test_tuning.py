@@ -111,6 +111,30 @@ class SearchTuning(unittest.TestCase):
                 engine(S46).run(game, **no_q), engine(S46 + [mode, 0]).run(game, **no_q)
             )
 
+    def test_first_quiet_mate_in_generation_order(self):
+        # Both cannons can mate over the e7 horse. Keep the a-file cannon,
+        # the first one in square order, even after generating the other.
+        fen = "4k4/9/4N4/9/9/C7C/1r7/9/9/3K5 b - - 0 1"
+        for move in ("a4e4", "i4e4"):
+            ref = Referee(fen)
+            ref.push("b3b7")
+            ref.push(move)
+            self.assertEqual(ref.verdict()[:2], ("1-0", "checkmate"))
+
+        g = xq.Game(fen)
+        g.push("b3b7")
+        self.assertEqual(g.verify_undo(), len(g.legal()))
+        g.pop()
+        s156 = list(map(int, Path("models/dev595/s156.txt").read_text().split()))
+        opts = dict(depth=1, force="b3b7")
+        for model in (S46 + [3, 0], s156):
+            e = engine(model)
+            short = e.run(g, nodes=2, **opts)
+            self.assertEqual(short["lines"], [(0, ["b3b7"], False)])
+            report = e.run(g, nodes=3, **opts)
+            self.assertEqual((report["nodes"], report["qnodes"]), (3, 2))
+            self.assertEqual(report["lines"], [(-29998, ["b3b7", "a4e4"], True)])
+
     def test_quiet_check_forks_rook(self):
         # HL400 train game 994. Black can fork the general and rook after
         # Red takes on e4. Both evasions leave the rook on e4 exposed.
