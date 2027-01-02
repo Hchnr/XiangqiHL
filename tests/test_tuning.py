@@ -67,7 +67,7 @@ class SearchTuning(unittest.TestCase):
                 )
 
     def test_experiment_shape_and_reset(self):
-        for extra in ([-1, 0], [14, 0], [0, -1], [0, 2], [0, 0, 0]):
+        for extra in ([-1, 0], [17, 0], [0, -1], [0, 2], [0, 0, 0]):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 engine(S46 + extra)
         for model in (BASE, S46, S46 + [0, 0]):
@@ -87,7 +87,7 @@ class SearchTuning(unittest.TestCase):
         baseline = engine(S46).run(game, **opts)
         self.assertGreater(baseline["lines"][0][0], 0)
         self.assertEqual(baseline, engine(S46 + [1, 0]).run(game, **opts))
-        for mode in range(2, 14):
+        for mode in range(2, 17):
             e = engine(S46 + [mode, 0])
             report = e.run(game, **opts)
             score, pv, exact = report["lines"][0]
@@ -147,6 +147,8 @@ class SearchTuning(unittest.TestCase):
         pv = ["h4e4", "h3f2", "e0e1", "f2e4"]
         self.assertEqual(r["lines"], [(-1068, pv, True)])
         self.assertEqual((r["nodes"], r["qnodes"]), (30, 29))
+        for mode in (14, 15, 16):
+            self.assertEqual(engine(S46 + [mode, 0]).run(g, **opts), r)
         ref = Referee(fen)
         for m in pv[:2]:
             ref.push(m)
@@ -175,7 +177,12 @@ class SearchTuning(unittest.TestCase):
         new[SIZE + 4] = 13
         opts = dict(depth=1, force="f3d2")
         pv = ["f3d2", "e0e1", "d2e4", "e1d1", "e4f6"]
-        self.assertEqual(engine(old).run(g, **opts)["lines"], [(511, pv[:2], True)])
+        baseline = engine(old).run(g, **opts)
+        self.assertEqual(baseline["lines"], [(511, pv[:2], True)])
+        for mode in (14, 15, 16):
+            entry_only = old.copy()
+            entry_only[SIZE + 4] = mode
+            self.assertEqual(engine(entry_only).run(g, **opts), baseline)
         report = engine(new).run(g, **opts)
         self.assertEqual(report["lines"], [(897, pv, True)])
         self.assertEqual((report["nodes"], report["qnodes"]), (11, 10))
@@ -198,6 +205,66 @@ class SearchTuning(unittest.TestCase):
         old[0] = new[0] = 1
         self.assertEqual(engine(old).run(g, **opts), engine(new).run(g, **opts))
 
+    def test_switch_target_after_checking_capture(self):
+        from hl.layout import METHODS, SIZE, V4
+
+        parent = list(map(int, Path("models/dev595/s259.txt").read_text().split()))
+
+        # Check by capture at 0, evade at -1, then take on another square
+        # at -2. Mode 13 also sees the capture, but adds no quiet check here.
+        def check(board, line, replies, modes):
+            fen = board + " b - - 0 1"
+            first, capture, take = line.split()
+            ref = Referee(fen)
+            ref.push(first)
+            ref.push(capture)
+            self.assertTrue(ref.state.check)
+            self.assertEqual(set(ref.legal()), replies)
+            for reply in replies:
+                ref.push(reply)
+                ref.push(take)
+                self.assertFalse(ref.state.check)
+                ref.pop()
+                ref.pop()
+
+            def search(mode, v=parent, nodes=0):
+                v = v.copy()
+                v[SIZE + 4] = mode
+                return engine(v).run(xq.Game(fen), depth=1, force=first, nodes=nodes)
+
+            base, switched = search(12), search(13)
+            self.assertEqual(len(base["lines"][0][1]), 3)
+            self.assertEqual(switched["lines"][0][1][-1], take)
+            self.assertLess(switched["lines"][0][0], base["lines"][0][0])
+            for mode in (14, 15, 16):
+                with self.subTest(fen=fen, mode=mode):
+                    self.assertEqual(search(mode), switched if mode in modes else base)
+                    if mode in modes:
+                        short = search(mode, nodes=switched["nodes"] - 1)
+                        self.assertEqual(short["lines"], [(0, [first], False)])
+                    # No effect at the depth limit or without the recapture filter.
+                    for i, setting in ((0, 2), (V4 + METHODS.index("qrecap"), 0)):
+                        v = parent.copy()
+                        v[i] = setting
+                        self.assertEqual(search(mode, v), search(12, v))
+
+        check(
+            "4ka3/3R5/2n6/9/9/9/9/9/9/3R1K3",
+            "c7d9 d8d9 d9f9", {"e9e8"}, (14, 15, 16),
+        )
+        check(
+            "n3k4/9/r8/1N7/9/9/9/9/9/5K3",
+            "a9c8 b6c8 c8a7", {"e9e8", "e9d9"}, (15, 16),
+        )
+        check(
+            "n2ak4/9/b5N2/1N7/9/9/3r5/9/9/5K3",
+            "a9c8 b6c8 c8a7", {"d3d8"}, (14, 16),
+        )
+        check(
+            "n2ak4/9/b4nN2/1N7/9/9/3r5/9/9/5K3",
+            "a9c8 b6c8 c8a7", {"d3d8", "f7d8", "e9e8"}, (16,),
+        )
+
     def test_profitable_capture_on_another_square(self):
         from hl.layout import METHODS, V4
 
@@ -209,7 +276,11 @@ class SearchTuning(unittest.TestCase):
         new[-3] = 2
         opts = dict(depth=1, force="h7h0")
         prefix = ["h7h0", "e2g0", "e8d6"]
-        self.assertEqual(engine(old).run(g, **opts)["lines"], [(223, prefix, True)])
+        baseline = engine(old).run(g, **opts)
+        self.assertEqual(baseline["lines"], [(223, prefix, True)])
+        # No check at -1. The new evasion scopes cannot grant a switch.
+        for mode in (14, 15, 16):
+            self.assertEqual(engine(S46 + [mode, 0]).run(g, **opts), baseline)
         r = engine(new).run(g, **opts)
         self.assertEqual(r["lines"], [(-492, prefix + ["f9a9"], True)])
         self.assertEqual((r["nodes"], r["qnodes"]), (7, 6))
@@ -480,7 +551,7 @@ class SearchTuning(unittest.TestCase):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 engine(s70 + suffix)
         with self.assertRaises(ValueError):
-            engine(S46 + [14, 0, 0, 0])
+            engine(S46 + [17, 0, 0, 0])
         for model in (s70, s70 + [0, 0], S46, BASE):
             search = engine(s70 + [2, 1])
             search.run(xq.Game(), depth=4)
