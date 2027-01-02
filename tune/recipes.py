@@ -36,6 +36,8 @@ TEMPO = range(237, 245)
 BONUS = range(245, 253)
 QDEPTH = range(253, 261)
 CAPTURES = range(261, 269)
+CONTINUATION = range(269, 270)
+S259_SLOTS = range(CAPTURES.start, CONTINUATION.stop)
 S225_SLOTS = frozenset((*RESIDUAL, *TEMPO, *QDEPTH))
 S156_SLOTS = range(SCALE.start, RELABEL.stop)
 S70_SLOTS = range(FOLLOWUPS.start, WINDOW.stop)
@@ -58,7 +60,7 @@ def read(path, expected, size=SIZE):
 
 
 def parent_sha(slot):
-    if slot in CAPTURES:
+    if slot in S259_SLOTS:
         return S259
     if slot in BONUS:
         return S244
@@ -72,7 +74,7 @@ def parent_sha(slot):
 
 
 def primary(slot, base):
-    if slot in CAPTURES:
+    if slot in S259_SLOTS:
         return read("models/dev595/s259.txt", S259, V16)
     if slot in BONUS:
         return read("models/dev595/s244.txt", S244, V16)
@@ -793,3 +795,10 @@ def capture_variants():
     extra[SIZE + 3] = 2
     trials.append(("S259 probe=13 qcount=2", extra))
     return base, dict(zip(CAPTURES, trials, strict=True))
+
+
+def continuation_variants():
+    """S269 changes only the quiet reply penalty on top of S259."""
+    base = read("models/hl600/selected.txt", PARENT)
+    v = primary(CONTINUATION.start, base) + [8]
+    return base, {CONTINUATION.start: ("S259 continuation_rate=8", v)}

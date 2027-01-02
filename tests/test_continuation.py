@@ -8,10 +8,11 @@ import xq_native as xq
 
 from arena.uci import UCI
 from hl.layout import METHODS, V4
-from learn.model import engine
+from learn.model import engine, identity
 from tools.confirm600 import model_bytes
+from tune import retest, screen
 from tune.challenge import VERSIONS
-from tune.recipes import S259, V16, V17, read
+from tune.recipes import CONTINUATION, PARENT, S259, V16, V17, read
 
 BASE = read("models/dev595/s259.txt", S259, V16)
 HISTORY = (
@@ -28,6 +29,18 @@ class Continuation(unittest.TestCase):
 
     def report(self, search, **options):
         return search.run(self.game, nodes=4000, depth=64, **options)
+
+    def test_rate_eight_screen(self):
+        spec = screen.SERIES["continuation"]
+        base, candidates = spec.models()
+        self.assertEqual(identity(base), PARENT)
+        self.assertEqual(retest.slate("continuation"), (CONTINUATION, (0,)))
+        self.assertEqual(candidates, {269: ("S259 continuation_rate=8", BASE + [8])})
+        self.assertEqual(screen.primary(269, base), BASE)
+        self.assertEqual(screen.parent_sha(269), S259)
+        self.assertNotEqual(spec.sha, screen.pool_sha(268))
+        with self.assertRaisesRegex(ValueError, "mixed opening pools"):
+            screen.run(None, None, [268, 269], False)
 
     def test_rate_and_reset(self):
         # Cold 4k reports from S259 and the isolated rate-8 experiment.
